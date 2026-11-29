@@ -13,6 +13,19 @@ export default defineConfig({
   // origins and API key allow exactly this one, so never fall back to another.
   server: { port: 2929, strictPort: true },
   plugins: [
+    // cr-sqlite registers its IndexedDB store with durability "relaxed", which
+    // lets a save report done before IndexedDB has it — closing the tab right
+    // after can lose that save. Use the store's normal mode: a save is on disk
+    // when it returns.
+    {
+      name: 'crsqlite-durable-saves',
+      transform(code, id) {
+        if (!id.includes('@vlcn.io/crsqlite-wasm/dist/index.js')) return;
+        const relaxed = '{ durability: "relaxed" }';
+        if (!code.includes(relaxed)) throw new Error('crsqlite-wasm changed: re-check its IndexedDB durability');
+        return code.replace(relaxed, '{ durability: "default" }');
+      },
+    },
     react(),
     VitePWA({
       registerType: 'prompt',

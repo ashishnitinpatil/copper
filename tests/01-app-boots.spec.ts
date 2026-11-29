@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { resetAndLoad, waitForDB } from './helpers';
+import { resetAndLoad, waitForDB, appSql } from './helpers';
 
 test.describe('App bootstrap', () => {
   test('loads dashboard without errors', async ({ page }) => {
@@ -38,6 +38,19 @@ test.describe('App bootstrap', () => {
       await page.getByRole('link', { name: label, exact: true }).first().click();
       await page.waitForTimeout(200);
       await expect(page.locator('h1').first()).toBeVisible();
+    }
+  });
+
+  // A save is in storage when it returns, so closing or reloading the tab
+  // straight after never loses it (cr-sqlite's "relaxed" mode lost ~1 in 10).
+  test('a save survives an immediate reload', async ({ page }) => {
+    await resetAndLoad(page);
+    await appSql(page, 'CREATE TABLE saves(x, pad)');
+    for (let i = 0; i < 8; i++) {
+      await appSql(page, 'INSERT INTO saves VALUES (?, randomblob(400000))', [i]);
+      await page.reload();
+      await page.waitForFunction(() => !!(window as { __copperDb?: unknown }).__copperDb);
+      expect(await appSql(page, 'SELECT count(*) FROM saves WHERE x = ?', [i])).toEqual([[1]]);
     }
   });
 });

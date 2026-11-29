@@ -111,8 +111,8 @@ export async function appSql(page: Page, sql: string, params: unknown[] = []): P
 
 /**
  * Reload (or go to `path`) after writing straight to the database (appSql): close it first, so
- * those writes are stored before the page goes. A plain reload can beat the
- * last write to storage and come back without it.
+ * those writes are stored before the page goes. Saves are now stored before
+ * they return, so a plain reload is also safe; this stays as a belt-and-braces.
  */
 export async function reloadAfterWrites(page: Page, path?: string) {
   await page.evaluate(async () => {
