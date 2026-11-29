@@ -192,7 +192,7 @@ export function Cashflow() {
         for (const occ of occurrences) {
           events.push({
             date: occ,
-            label: `${tpl.kind === 'expense' ? '−' : '+'} Recurring`,
+            label: tpl.note || `${tpl.kind === 'expense' ? '−' : '+'} Recurring`,
             amount,
           });
         }

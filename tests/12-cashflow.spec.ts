@@ -30,6 +30,7 @@ test.describe('Cashflow', () => {
     await selectCombobox(modal, 'Paid from', 'Cash');
     await selectCombobox(modal, 'Category', 'Groceries');
     await modal.getByLabel('Amount').fill('1200');
+    await modal.getByLabel('Note').fill('Weekly shop');
     // Weekly (not the default Monthly) so an occurrence always lands inside the
     // 30-day forecast window — a monthly rule's first future occurrence can be 31
     // days out (date-dependent), which would leave the forecast empty.
@@ -44,6 +45,8 @@ test.describe('Cashflow', () => {
     // (not the "Nothing to show yet" empty state).
     await expect(page.getByText('Forecast for the next 30 days')).toBeVisible();
     await expect(page.getByText('Nothing to show yet')).toHaveCount(0);
+    // Each repeat is named by its note, so salary and rent on one day are told apart.
+    await expect(page.getByText('Weekly shop').first()).toBeVisible();
   });
 
   test('forecast leaves out accounts not counted in the total', async ({ page }) => {
