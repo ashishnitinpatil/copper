@@ -36,13 +36,26 @@ test.describe('Transactions', () => {
     await page.getByRole('button', { name: 'Select', exact: true }).click();
     await page.getByRole('button', { name: 'Select all 3' }).click();
     await expect(page.getByText('3 selected')).toBeVisible();
+    // The list opens to show what's picked.
+    await expect(page.locator('main li', { hasText: 'Auto Loan EMI' })).toHaveCount(3);
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('You can undo it straight after.');
+    await page.getByRole('button', { name: 'Delete 3' }).click();
+    await expect(page.getByText('Upcoming')).toHaveCount(0);
+    // As it says: undo brings all three back, then delete them again.
+    await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+    await expect(page.getByText('3 scheduled')).toBeVisible();
+    // Deleting ended picking (its bar would sit under the notice): start again.
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await page.getByRole('button', { name: 'Select all 3' }).click();
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.getByRole('button', { name: 'Delete 3' }).click();
     await expect(page.getByText('Upcoming')).toHaveCount(0);
     // What already happened stays.
     await expect(page.locator('main li')).toHaveCount(2);
 
-    // Everything shown, at once (still picking).
+    // Everything shown, at once.
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
     await page.getByRole('button', { name: 'Select all shown' }).click();
     await expect(page.getByText('2 selected')).toBeVisible();
     await page.getByRole('button', { name: 'Clear' }).click();

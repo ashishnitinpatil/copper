@@ -97,6 +97,8 @@ export function Transactions() {
   const [showFilters, setShowFilters] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Upcoming opened to show what "Select all" just picked.
+  const [upcomingShown, setUpcomingShown] = useState(false);
   const [showRecat, setShowRecat] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -186,7 +188,8 @@ export function Transactions() {
     await bulkDeleteTransactions(db, [...selected]);
     offerUndo(`Deleted ${selected.size === 1 ? '1 entry' : `${selected.size} entries`}`);
     setConfirmDelete(false);
-    setSelected(new Set());
+    // Done picking: the bar would sit under the Undo notice.
+    exitSelect();
   };
 
   const defaultCurrency = useDefaultCurrency();
@@ -676,7 +679,7 @@ export function Transactions() {
       {upcoming.length > 0 && (
         // Scheduled entries (e.g. future loan EMIs) stay folded so the list opens
         // on what actually happened. Open by default when nothing else matches.
-        <details open={past.length === 0} className="group rounded-xl border border-slate-800 bg-slate-900/40">
+        <details open={past.length === 0 || upcomingShown} className="group rounded-xl border border-slate-800 bg-slate-900/40">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
             <span className="flex items-center gap-3">
               <span className="text-sm font-medium text-slate-200">Upcoming</span>
@@ -687,6 +690,7 @@ export function Transactions() {
                     // Inside the summary: don't fold the list too.
                     e.preventDefault();
                     selectIds(upcomingIds);
+                    setUpcomingShown(true);
                   }}
                   className="text-xs font-medium text-brand-400 hover:text-brand-300"
                 >
@@ -793,7 +797,7 @@ export function Transactions() {
         <div className="space-y-4">
           <p className="text-sm text-slate-300">
             Delete {selected.size} selected {selected.size === 1 ? 'entry' : 'entries'}? Deleting a
-            transfer removes both sides. This can't be undone.
+            transfer removes both sides. You can undo it straight after.
           </p>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
