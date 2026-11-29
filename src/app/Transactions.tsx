@@ -341,6 +341,9 @@ export function Transactions() {
     return latest ?? tallyAccount?.opening_balance_minor;
   }, [dailyQuery.data, today, tallyAccount]);
   const upcomingCount = upcoming.reduce((n, [, items]) => n + items.length, 0);
+  const upcomingIds = (upcomingQuery.data ?? []).map((t) => t.id);
+  const shownIds = [...upcomingIds, ...pastRows.map((t) => t.id)];
+  const selectIds = (ids: string[]) => setSelected((cur) => new Set([...cur, ...ids]));
 
   // A day's heading and its entries; used for both past and upcoming days.
   const renderDay = ([date, items]: [string, TransactionWithMeta[]]) => {
@@ -675,7 +678,22 @@ export function Transactions() {
         // on what actually happened. Open by default when nothing else matches.
         <details open={past.length === 0} className="group rounded-xl border border-slate-800 bg-slate-900/40">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
-            <span className="text-sm font-medium text-slate-200">Upcoming</span>
+            <span className="flex items-center gap-3">
+              <span className="text-sm font-medium text-slate-200">Upcoming</span>
+              {selectMode && upcomingIds.some((id) => !selected.has(id)) && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    // Inside the summary: don't fold the list too.
+                    e.preventDefault();
+                    selectIds(upcomingIds);
+                  }}
+                  className="text-xs font-medium text-brand-400 hover:text-brand-300"
+                >
+                  Select all {upcomingCount}
+                </button>
+              )}
+            </span>
             <span className="text-xs text-slate-500">
               {upcomingCount} scheduled · next {formatRelativeDate(upcoming[0][0])}{' '}
               <span className="font-medium text-brand-400 group-open:hidden">Show</span>
@@ -703,6 +721,23 @@ export function Transactions() {
       {selectMode && (
         <div className="fixed inset-x-3 bottom-24 z-40 mx-auto flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-2.5 shadow-2xl lg:bottom-8">
           <span className="whitespace-nowrap text-sm text-slate-300">{selected.size} selected</span>
+          {shownIds.some((id) => !selected.has(id)) ? (
+            <button
+              type="button"
+              onClick={() => selectIds(shownIds)}
+              className="whitespace-nowrap text-xs font-medium text-brand-400 hover:text-brand-300"
+            >
+              Select all shown
+            </button>
+          ) : selected.size > 0 && (
+            <button
+              type="button"
+              onClick={() => setSelected(new Set())}
+              className="whitespace-nowrap text-xs font-medium text-brand-400 hover:text-brand-300"
+            >
+              Clear
+            </button>
+          )}
           {(tagsQuery.data ?? []).length === 0 ? (
             <span className="flex-1 text-xs text-slate-500">Pick rows, then choose an action</span>
           ) : selected.size === 0 ? (

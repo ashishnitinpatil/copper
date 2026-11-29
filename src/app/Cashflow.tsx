@@ -9,7 +9,9 @@ import { listAccounts, getAccountBalances, type AccountBalance } from '@/db/quer
 import { listRecurringRules } from '@/db/queries/recurring';
 import type { RecurringTemplate } from '@/db/queries/recurring';
 import { upcomingOccurrences } from '@/features/recurring/frequencies';
-import { getCreditCardStatements, type StatementInfo } from '@/features/creditCards/statementEngine';
+import { billDueDate, getCreditCardStatements, type StatementInfo } from '@/features/creditCards/statementEngine';
+import { listCardPlans, type CardPlanInfo } from '@/db/queries/cardPlans';
+import { planSchedule } from '@/features/creditCards/plans';
 import type { Account, RecurringRule } from '@/db/types';
 import { formatMoney } from '@/lib/money';
 import { convert } from '@/lib/fx';
@@ -89,7 +91,7 @@ export function Cashflow() {
   );
   const ccState = useQuery<StatementInfo[]>(
     useCallback((d) => getCreditCardStatements(d), []),
-    { deps: ['accounts', 'transactions'] },
+    { deps: ['accounts', 'transactions', 'card_plans'] },
   );
   const deltasState = useQuery<DeltaRow[]>(
     useCallback((d) => getMonthlyDeltas(d), []),
@@ -104,6 +106,11 @@ export function Cashflow() {
   const futureTxnState = useQuery<FutureTxnRow[]>(
     useCallback((d) => getFutureTransactions(d, toDateString(), toDateString(addDays(new Date(), 90))), []),
     { deps: ['accounts', 'transactions'] },
+  );
+
+  const plansState = useQuery<CardPlanInfo[]>(
+    useCallback((d) => listCardPlans(d), []),
+    { deps: ['card_plans', 'transactions', 'accounts'] },
   );
 
   // Each automatic loan's insurance, as a share of what's owed (from its last payment).
@@ -219,6 +226,32 @@ export function Cashflow() {
       }
     }
 
+    // Instalment plans bill a share every statement: the bill above has the
+    // next one in it; each later statement's share is due on its own due date.
+    const instalments = new Map<string, { date: string; card: Account; amount: number }>();
+    for (const plan of plansState.data ?? []) {
+      const card = accounts.find((a) => a.id === plan.card_id);
+      if (!card || card.archived_at || !card.pay_from_account_id) continue;
+      if (!nonCreditAccounts.some((a) => a.id === card.pay_from_account_id)) continue;
+      const shown = ccStatements.find((s) => s.account.id === card.id)?.cycleEnd ?? todayStr;
+      for (const i of planSchedule(plan, plan.statement_day)) {
+        if (i.statement <= shown) continue;
+        const due = billDueDate(i.statement, card.due_day ?? plan.statement_day);
+        if (due <= todayStr || due > endDateStr) continue;
+        const key = `${card.id}:${due}`;
+        const cur = instalments.get(key) ?? { date: due, card, amount: 0 };
+        cur.amount += i.principal + i.interest + i.fee;
+        instalments.set(key, cur);
+      }
+    }
+    for (const { date, card, amount } of instalments.values()) {
+      events.push({
+        date,
+        label: `${card.name} instalments`,
+        amount: -convert(amount, card.currency, defaultCurrency, defaultCurrency, fxRates),
+      });
+    }
+
     // Loans paid automatically: the payment leaves its account; if the loan
     // itself is counted, what's owed drops by the principal part.
     for (const loan of accounts) {
@@ -258,7 +291,7 @@ export function Cashflow() {
     }
 
     return entries;
-  }, [accounts, nonCreditAccounts, balanceMap, rules, ccStatements, futureTxns, horizon, defaultCurrency, fxRates, rruleLib, insuranceState.data]);
+  }, [accounts, nonCreditAccounts, balanceMap, rules, ccStatements, futureTxns, horizon, defaultCurrency, fxRates, rruleLib, insuranceState.data, plansState.data]);
 
   // What the forecast leaves out, so its "Today" figure can be squared with the
   // Dashboard total: cards whose bills can't be projected, and uncounted accounts.
@@ -360,7 +393,8 @@ export function Cashflow() {
         <InfoHint label="Forecast vs Trend" title="Two ways to project">
           <span className="mb-1.5 block">
             <span className="font-medium text-slate-300">Forecast</span> — your balance today plus
-            your recurring entries, like rent and salary.
+            your recurring entries, like rent and salary, card bills and their instalments, and
+            loan payments.
           </span>
           <span className="block">
             <span className="font-medium text-slate-300">Trend</span> — what an average month looks

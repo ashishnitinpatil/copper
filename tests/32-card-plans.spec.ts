@@ -60,6 +60,19 @@ test.describe('Card instalment plans', () => {
     await expect(list).toContainText('₹11,000.00 still to be billed · next on the');
     await expect(list).toContainText('₹1,000.00');
 
+    // The forecast: the 18 Nov bill has the first instalment; each later
+    // statement's is due on its own, from the account the card is paid from.
+    await page.goto('/cashflow');
+    await waitForDB(page);
+    await page.getByRole('button', { name: '90 days' }).click();
+    const instalmentRows = page.locator('main div.flex.items-center.justify-between', { hasText: 'Mashreq instalments' });
+    await expect(instalmentRows).toHaveCount(2);
+    await expect(instalmentRows.first()).toContainText('Dec 18, 2026−₹1,000.00');
+    await expect(instalmentRows.last()).toContainText('Jan 18, 2027−₹1,000.00');
+    await page.goto('/accounts');
+    await waitForDB(page);
+    await page.getByRole('button', { name: '1 instalment plan · ₹11,000.00 still to be billed' }).click();
+
     // Tapping it shows the entry, tagged with how far along it is.
     await list.getByRole('button', { name: /Laptop/ }).click();
     await expect(page).toHaveURL(/\/transactions\?account=card&from=2026-10-20&to=2026-10-20/);

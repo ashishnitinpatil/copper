@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { resetAndLoad, waitForDB, pickDate } from './helpers';
+import { resetAndLoad, waitForDB, pickDate, appSql, reloadAfterWrites } from './helpers';
 
 async function addExpense(page: import('@playwright/test').Page, amount: string, category: RegExp) {
   for (const ch of amount) {
@@ -20,6 +20,33 @@ test.describe('Transactions', () => {
 
     await page.getByRole('link', { name: 'Transactions', exact: true }).first().click();
     await page.waitForTimeout(500);
+  });
+
+  test('scheduled entries can all be picked at once and deleted together', async ({ page }) => {
+    const [[cash]] = (await appSql(page, "SELECT id FROM accounts WHERE name = 'Cash'")) as string[][];
+    for (const [id, on] of [['emi1', '2030-01-03'], ['emi2', '2030-02-03'], ['emi3', '2030-03-03']]) {
+      await appSql(
+        page,
+        "INSERT INTO transactions (id, account_id, amount_minor, kind, occurred_on, note, created_at) VALUES (?, ?, -146700, 'expense', ?, 'Auto Loan EMI', '2026-01-01')",
+        [id, cash, on],
+      );
+    }
+    await reloadAfterWrites(page);
+    await waitForDB(page);
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await page.getByRole('button', { name: 'Select all 3' }).click();
+    await expect(page.getByText('3 selected')).toBeVisible();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete 3' }).click();
+    await expect(page.getByText('Upcoming')).toHaveCount(0);
+    // What already happened stays.
+    await expect(page.locator('main li')).toHaveCount(2);
+
+    // Everything shown, at once (still picking).
+    await page.getByRole('button', { name: 'Select all shown' }).click();
+    await expect(page.getByText('2 selected')).toBeVisible();
+    await page.getByRole('button', { name: 'Clear' }).click();
+    await expect(page.getByText('0 selected')).toBeVisible();
   });
 
   test('shows transactions grouped by date', async ({ page }) => {

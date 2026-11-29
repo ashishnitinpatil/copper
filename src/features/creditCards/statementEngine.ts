@@ -142,6 +142,9 @@ function clampToMonth(year: number, month: number, day: number): Date {
   return d;
 }
 
+/** When the bill of the statement closing on `statement` is due. */
+export const billDueDate = (statement: string, dueDay: number) => getNextDueDate(new Date(), statement, dueDay);
+
 function getNextDueDate(_: Date, cycleEnd: string, dueDay: number): string {
   const endDate = new Date(cycleEnd + 'T00:00:00');
   let dueDate: Date;
