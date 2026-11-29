@@ -83,4 +83,35 @@ test.describe('Cashflow', () => {
     await expect(today).not.toContainText('6,200');
     await expect(page.getByText('Balance is already negative today')).toBeVisible();
   });
+
+  test('money owed to you counts in the total but not in the forecast', async ({ page }) => {
+    await resetAndLoad(page, '/accounts');
+    await waitForDB(page);
+    await page.getByRole('button', { name: '+ New account' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Reimbursement');
+    await page.getByLabel('Type', { exact: true }).selectOption('other');
+    await page.getByLabel('Starting balance', { exact: true }).fill('5000');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await page.goto('/transactions?view=recurring');
+    await waitForDB(page);
+    await page.getByRole('button', { name: '+ New recurring entry' }).click();
+    const modal = page.locator('.fixed');
+    await selectCombobox(modal, 'Paid from', 'Cash');
+    await selectCombobox(modal, 'Category', 'Groceries');
+    await modal.getByLabel('Amount').fill('1200');
+    await modal.getByLabel('Repeats').selectOption({ label: 'Weekly' });
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'New recurring entry' })).not.toBeVisible();
+
+    await page.getByRole('link', { name: 'Cashflow', exact: true }).first().click();
+    await waitForDB(page);
+    const today = page.locator('main div.flex.items-center.justify-between', { hasText: 'Today' }).last();
+    // Cash alone, down ₹1,200 today; the ₹5,000 owed back isn't spending money.
+    await expect(today).toContainText(/[-−]₹1,200\.00/);
+    await expect(today).not.toContainText('3,800');
+    const note = page.locator('div', { has: page.getByText('Not in this forecast', { exact: true }) }).last();
+    await expect(note).toContainText('₹5,000.00 in Reimbursement');
+  });
 });

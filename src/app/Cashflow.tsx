@@ -137,9 +137,14 @@ export function Cashflow() {
   const futureTxns = futureTxnState.data ?? [];
 
   const nonCreditAccounts = useMemo(
-    // Same accounts as the Dashboard total: "not counted" ones (e.g. loans to
-    // or from family) would otherwise swing the forecast.
-    () => accounts.filter((a) => a.type !== 'credit_card' && !a.archived_at && a.include_in_total === 1),
+    // The Dashboard total's accounts, less "Other" ones: money owed to you (a
+    // reimbursement, a Splitwise balance) counts toward what you have, but it
+    // isn't there to spend. "Not counted" ones (e.g. loans to or from family)
+    // would otherwise swing the forecast.
+    () =>
+      accounts.filter(
+        (a) => a.type !== 'credit_card' && a.type !== 'other' && !a.archived_at && a.include_in_total === 1,
+      ),
     [accounts],
   );
 
@@ -310,7 +315,13 @@ export function Cashflow() {
       (sum, a) => sum + convert(balanceOf(a), a.currency, defaultCurrency, defaultCurrency, fxRates),
       0,
     );
-    return { cards, cardTotal, notCounted: live.filter((a) => a.include_in_total !== 1) };
+    // Counted "Other" accounts with money in them: in the Dashboard total, not here.
+    const others = live.filter((a) => a.type === 'other' && a.include_in_total === 1 && balanceOf(a) !== 0);
+    const otherTotal = others.reduce(
+      (sum, a) => sum + convert(balanceOf(a), a.currency, defaultCurrency, defaultCurrency, fxRates),
+      0,
+    );
+    return { cards, cardTotal, others, otherTotal, notCounted: live.filter((a) => a.include_in_total !== 1) };
   }, [accounts, ccStatements, nonCreditAccounts, balanceMap, defaultCurrency, fxRates]);
 
   const minBalance = forecast.length > 0 ? Math.min(...forecast.map((f) => f.balance)) : 0;
@@ -392,8 +403,8 @@ export function Cashflow() {
         </div>
         <InfoHint label="Forecast vs Trend" title="Two ways to project">
           <span className="mb-1.5 block">
-            <span className="font-medium text-slate-300">Forecast</span> — your balance today plus
-            your recurring entries, like rent and salary, card bills and their instalments, and
+            <span className="font-medium text-slate-300">Forecast</span> — what&rsquo;s in your bank,
+            cash and wallet accounts today, plus your recurring entries, like rent and salary, card bills and their instalments, and
             loan payments.
           </span>
           <span className="block">
@@ -457,7 +468,7 @@ export function Cashflow() {
         ))}
       </div>
 
-      {(missing.cards.length > 0 || missing.notCounted.length > 0) && (
+      {(missing.cards.length > 0 || missing.others.length > 0 || missing.notCounted.length > 0) && (
         <div className="rounded-lg border border-info/40 bg-info/10 px-4 py-3 text-info">
           <p className="text-sm font-semibold">Not in this forecast</p>
           <ul className="mt-1.5 list-disc space-y-1.5 pl-5 text-xs">
@@ -471,6 +482,18 @@ export function Cashflow() {
                 &ldquo;Pay bill from&rdquo; account.{' '}
                 <Link to="/accounts" className="font-medium underline">
                   Set up in Accounts
+                </Link>
+              </li>
+            )}
+            {missing.others.length > 0 && (
+              <li>
+                <span className="font-semibold tabular-nums">
+                  {formatMoney(missing.otherTotal, defaultCurrency)}
+                </span>{' '}
+                in {nameList(missing.others)}. &ldquo;Other&rdquo; accounts count in your total but aren&rsquo;t
+                money to spend; make one a Bank or Cash account to include it.{' '}
+                <Link to="/accounts" className="font-medium underline">
+                  Change in Accounts
                 </Link>
               </li>
             )}

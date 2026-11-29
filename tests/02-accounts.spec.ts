@@ -95,8 +95,10 @@ test.describe('Accounts CRUD', () => {
     await page.getByLabel('Still owed', { exact: true }).fill('500000');
     await page.getByLabel('Include in total balance').uncheck();
     await page.getByRole('button', { name: 'Create' }).click();
+    // The first form must be gone, or its Name field is found as well.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.getByRole('button', { name: '+ New account' }).click();
-    await page.getByLabel('Name').fill('Zeta Wallet');
+    await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Zeta Wallet');
     await page.getByLabel('Starting balance', { exact: true }).fill('100');
     await page.getByRole('button', { name: 'Create' }).click();
 
