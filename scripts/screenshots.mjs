@@ -110,9 +110,90 @@ async function open(page, path) {
   await page.waitForTimeout(1200);
 }
 
-/** Saves what's on screen now as WebP. */
-async function shoot(page, name) {
-  const png = await page.screenshot();
+/**
+ * What's owed, in the same book: the card gets a statement day, a due day and
+ * the account its bill is paid from; a laptop on it goes on 12 instalments;
+ * and a car loan is paid monthly from Checking.
+ */
+async function addDebts(page) {
+  const today = new Date();
+  const laptopOn = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 3).toLocaleDateString('en-CA');
+  await page.evaluate(async (on) => {
+    const db = await window.__copperDb;
+    await db.exec(
+      `UPDATE accounts SET statement_day = 3, due_day = 24,
+         pay_from_account_id = (SELECT id FROM accounts WHERE name = 'Checking')
+       WHERE name = 'Credit card'`,
+    );
+    await db.exec(
+      `INSERT INTO transactions (id, account_id, category_id, amount_minor, kind, occurred_on, note, created_at)
+       SELECT 'laptop', a.id, (SELECT id FROM categories WHERE name = 'Misc. purchases'), -144000, 'expense', ?, 'New laptop', ?
+       FROM accounts a WHERE a.name = 'Credit card'`,
+      [on, on],
+    );
+  }, laptopOn);
+
+  await open(page, '/transactions');
+  await page.locator('main li', { hasText: 'New laptop' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit transaction' });
+  await edit.getByRole('button', { name: 'Pay in instalments…' }).click();
+  await edit.getByLabel('Months').fill('12');
+  await edit.getByRole('button', { name: 'Start plan' }).click();
+  await edit.getByText(/Instalments · \d+ of 12/).waitFor();
+  await page.keyboard.press('Escape');
+
+  // A household that keeps up: the last card bill paid in full, and salary and
+  // rent set to repeat, so the forecast shows what's coming in as well.
+  await page.evaluate(async () => {
+    const db = await window.__copperDb;
+    const { getCreditCardStatements } = await import('/src/features/creditCards/statementEngine.ts');
+    const { createTransfer } = await import('/src/db/queries/transactions.ts');
+    const { createRecurringRule } = await import('/src/db/queries/recurring.ts');
+    const [[checking]] = await db.execA("SELECT id FROM accounts WHERE name = 'Checking'");
+    for (const st of await getCreditCardStatements(db)) {
+      if (st.isPastDue && st.statementBalance > 0) {
+        await createTransfer(db, {
+          from_account_id: checking, to_account_id: st.account.id, amount_minor: st.statementBalance,
+          occurred_on: st.dueDate, note: 'Card payment',
+        });
+      }
+    }
+    const now = new Date();
+    const first = new Date(now.getFullYear(), now.getMonth() + 1, 1).toLocaleDateString('en-CA');
+    const second = new Date(now.getFullYear(), now.getMonth() + 1, 2).toLocaleDateString('en-CA');
+    const category = async (name) => (await db.execA('SELECT id FROM categories WHERE name = ?', [name]))[0][0];
+    await createRecurringRule(db, {
+      template: { account_id: checking, category_id: await category('Salary'), amount_minor: 480000, kind: 'income', note: 'Salary' },
+      rrule: `DTSTART:${first.replace(/-/g, '')}T000000Z\nFREQ=MONTHLY;INTERVAL=1`, next_run_on: first,
+    });
+    await createRecurringRule(db, {
+      template: { account_id: checking, category_id: await category('Rent'), amount_minor: -145000, kind: 'expense', note: 'Rent' },
+      rrule: `DTSTART:${second.replace(/-/g, '')}T000000Z\nFREQ=MONTHLY;INTERVAL=1`, next_run_on: second,
+    });
+  });
+
+  await open(page, '/accounts');
+  await page.getByRole('button', { name: '+ New account' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Name', { exact: true }).fill('Car loan');
+  await form.getByLabel('Type').selectOption('loan');
+  await form.getByLabel('Amount borrowed').fill('22000');
+  await form.getByLabel('Term (months)').fill('48');
+  // A year and a half in.
+  await form.getByRole('textbox', { name: /^Still owed/ }).fill('14650');
+  await form.getByLabel('Interest rate (% a year)').fill('6.5');
+  await form.getByLabel('Payment day').fill('15');
+  await form.getByLabel('Paid from').click();
+  await page.locator('input:focus').fill('Checking');
+  await page.locator('input:focus').press('Enter');
+  await form.getByLabel('Add each payment automatically on its day').check();
+  await form.getByRole('button', { name: 'Create' }).click();
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+}
+
+/** Saves what's on screen now (or just `part` of it) as WebP. */
+async function shoot(page, name, part) {
+  const png = await (part ?? page).screenshot();
   await sharp(png).webp({ quality: 82 }).toFile(`${OUT}/${name}.webp`);
   console.log(`saved ${OUT}/${name}.webp`);
 }
@@ -134,6 +215,19 @@ try {
   await shoot(page, 'reports');
   await open(page, '/transactions');
   await shoot(page, 'transactions');
+
+  await addDebts(page);
+  // Just the forecast, the part that shows what's coming, at a width where its
+  // text stays readable on the landing page.
+  const narrow = await context.newPage();
+  await narrow.setViewportSize({ width: 560, height: 1500 });
+  await open(narrow, '/cashflow');
+  await narrow.getByRole('button', { name: '60 days' }).click();
+  await narrow.waitForTimeout(800);
+  await shoot(narrow, 'cashflow', narrow.getByRole('heading', { name: /Forecast for the next 60 days/ }).locator('xpath=../..'));
+  await narrow.close();
+  await open(page, '/accounts');
+  await shoot(page, 'loan', page.locator('div.rounded-xl', { hasText: 'Car loan' }).first());
 
   // The same book on a phone (same origin, so the same data): an expense being
   // added — amount, keypad, account, date and note — just before its category.

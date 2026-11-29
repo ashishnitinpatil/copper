@@ -45,7 +45,7 @@ const FEATURES: Feature[] = [
   {
     icon: LineChart,
     title: 'Budgets & cashflow',
-    desc: 'Set monthly budgets and look ahead — a forecast of where your balance is heading this month.',
+    desc: 'Set monthly budgets, and see where your balance is heading over the next 30, 60 or 90 days.',
     tag: 'plan ahead',
   },
   {
@@ -74,6 +74,22 @@ const SHOTS: { src: string; alt: string; title: string; desc: string }[] = [
     alt: 'The Transactions page: entries grouped by day, with filters and a search box',
     title: 'Every entry, findable',
     desc: 'Filter by account, category, tag or dates, or just search “coffee” — typos and all.',
+  },
+];
+
+// What's owed, as the app handles it today. Not a sequence, so no numbers.
+const OWED: { title: string; desc: string }[] = [
+  {
+    title: 'Card bills',
+    desc: 'Give a card its statement and due days, and Copper works out each bill, when it’s due, and whether you’ve paid it.',
+  },
+  {
+    title: 'Instalment plans',
+    desc: 'Spread a big purchase over months, with or without interest. Its entry shows how far along it is: “Instalments · 3 of 12”.',
+  },
+  {
+    title: 'Loans',
+    desc: 'Each payment is split into principal and interest the way your bank does it, flat or reducing rate, so what’s still owed matches your statement.',
   },
 ];
 
@@ -109,6 +125,10 @@ const FAQ: { q: string; a: string; link?: { to: string; label: string } }[] = [
     q: 'Can my partner and I use it together?',
     a: 'Yes. You each sign in with your own Google account and share one book through Drive, so entries from either phone show up for both.',
     link: { to: '/for-couples', label: 'Copper for couples' },
+  },
+  {
+    q: 'Can it keep track of credit cards and loans?',
+    a: 'Yes. Copper works out each card bill and its due date, follows purchases paid in instalments, and splits loan payments into principal and interest. All of them show up ahead of time in the Cashflow forecast.',
   },
   {
     q: 'Does it work on my phone, and offline?',
@@ -288,6 +308,57 @@ export function Landing() {
               </figcaption>
             </figure>
           ))}
+        </div>
+      </section>
+
+      {/* ── What's owed ── cards, plans and loans, and the forecast they feed.
+          Same made-up book as the other screenshots. ── */}
+      <section className="border-t border-[#EBDFD1] bg-[#F4ECE1] px-6 py-20 sm:py-24" aria-labelledby="owed-heading">
+        <div className="mx-auto grid max-w-5xl items-center gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-14">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#B4682F]">
+              Cards, plans &amp; loans
+            </p>
+            <h2 id="owed-heading" className="mt-3 font-display text-3xl font-semibold leading-tight text-[#2A1B12] sm:text-4xl">
+              See what’s coming before it goes out.
+            </h2>
+            <p className="mt-5 text-base leading-relaxed text-[#5C4B3B]">
+              Copper keeps up with what you owe: each card bill, every instalment still
+              to come, and what your loans take each month. It puts them all in one
+              forecast, next to your salary and rent.
+            </p>
+            <dl className="mt-8 space-y-5">
+              {OWED.map((o) => (
+                <div key={o.title} className="border-l-2 border-[#B4682F]/40 pl-4">
+                  <dt className="font-display text-lg font-semibold text-[#2A1B12]">{o.title}</dt>
+                  <dd className="mt-1 text-sm leading-relaxed text-[#6B5A49]">{o.desc}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <figure>
+            <FullSize src="/screens/cashflow.webp">
+              <img
+                src="/screens/cashflow.webp"
+                alt="The Cashflow forecast for the next 60 days: salary and rent, car loan payments, a card bill and the card’s instalments, with the balance after each"
+                width={1056}
+                height={1116}
+                loading="lazy"
+                className="ml-auto block w-full rounded-xl border border-[#EBDFD1] shadow-[0_18px_40px_-18px_rgba(51,36,26,0.35)] sm:w-[86%]"
+              />
+            </FullSize>
+            {/* Tucked under the forecast's last row, the loan behind its payments. */}
+            <FullSize src="/screens/loan.webp">
+              <img
+                src="/screens/loan.webp"
+                alt="A car loan in Accounts: a third paid off, the monthly payment, payments left, the month it’s paid off and the interest to go"
+                width={636}
+                height={614}
+                loading="lazy"
+                className="relative -mt-3 block w-[66%] max-w-[260px] sm:w-[52%] rounded-xl border border-[#EBDFD1] shadow-[0_24px_50px_-14px_rgba(51,36,26,0.45)] sm:-mt-5"
+              />
+            </FullSize>
+          </figure>
         </div>
       </section>
 

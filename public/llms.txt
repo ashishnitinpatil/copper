@@ -2,6 +2,8 @@
 
 > Copper is a free, private expense tracker for one person or a couple. It runs in the browser as an installable app, keeps its data on the person's own device, and syncs between devices and a partner through the person's own Google Drive. There is no Copper account, server or API: nothing about anyone's spending is reachable at this website.
 
+Besides everyday spending, Copper works out credit card bills and their due dates, follows purchases paid in instalments, splits loan payments into principal and interest, and forecasts the person's balance over the next 30, 60 or 90 days.
+
 ## What an AI assistant can do for a Copper user
 
 You can't read or write anyone's Copper data. What you can do is turn what they give you (a bank or card statement, receipts, a photo, a list in a chat) into rows they paste into Copper's "Add several" screen (Add → Add several, at https://copper.ashishnitinpatil.com/add/several). Copper reads the rows, matches them to their accounts and categories, points out rows that look already recorded, and saves them when they say so.
