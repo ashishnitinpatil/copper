@@ -97,8 +97,8 @@ export function Transactions() {
   const [showFilters, setShowFilters] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  // Upcoming opened to show what "Select all" just picked.
-  const [upcomingShown, setUpcomingShown] = useState(false);
+  // Whether the folded Upcoming list is open: "Select all shown" only picks what's on screen.
+  const [upcomingOpen, setUpcomingOpen] = useState(false);
   const [showRecat, setShowRecat] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -345,7 +345,8 @@ export function Transactions() {
   }, [dailyQuery.data, today, tallyAccount]);
   const upcomingCount = upcoming.reduce((n, [, items]) => n + items.length, 0);
   const upcomingIds = (upcomingQuery.data ?? []).map((t) => t.id);
-  const shownIds = [...upcomingIds, ...pastRows.map((t) => t.id)];
+  // pastRows has one extra row, fetched only to know there's more.
+  const shownIds = [...(upcomingOpen ? upcomingIds : []), ...pastRows.slice(0, pageLimit).map((t) => t.id)];
   const selectIds = (ids: string[]) => setSelected((cur) => new Set([...cur, ...ids]));
 
   // A day's heading and its entries; used for both past and upcoming days.
@@ -679,32 +680,32 @@ export function Transactions() {
       {upcoming.length > 0 && (
         // Scheduled entries (e.g. future loan EMIs) stay folded so the list opens
         // on what actually happened. Open by default when nothing else matches.
-        <details open={past.length === 0 || upcomingShown} className="group rounded-xl border border-slate-800 bg-slate-900/40">
+        <details
+          open={past.length === 0}
+          onToggle={(e) => setUpcomingOpen(e.currentTarget.open)}
+          className="group rounded-xl border border-slate-800 bg-slate-900/40"
+        >
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
-            <span className="flex items-center gap-3">
-              <span className="text-sm font-medium text-slate-200">Upcoming</span>
-              {selectMode && upcomingIds.some((id) => !selected.has(id)) && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    // Inside the summary: don't fold the list too.
-                    e.preventDefault();
-                    selectIds(upcomingIds);
-                    setUpcomingShown(true);
-                  }}
-                  className="text-xs font-medium text-brand-400 hover:text-brand-300"
-                >
-                  Select all {upcomingCount}
-                </button>
-              )}
-            </span>
+            <span className="text-sm font-medium text-slate-200">Upcoming</span>
             <span className="text-xs text-slate-500">
               {upcomingCount} scheduled · next {formatRelativeDate(upcoming[0][0])}{' '}
               <span className="font-medium text-brand-400 group-open:hidden">Show</span>
               <span className="hidden font-medium text-brand-400 group-open:inline">Hide</span>
             </span>
           </summary>
-          <div className="space-y-6 border-t border-slate-800 p-4">{upcoming.map(renderDay)}</div>
+          <div className="space-y-6 border-t border-slate-800 p-4">
+            {/* In the open list, not the summary, so a tap meant to fold it can't pick them all. */}
+            {selectMode && upcomingIds.some((id) => !selected.has(id)) && (
+              <button
+                type="button"
+                onClick={() => selectIds(upcomingIds)}
+                className="text-xs font-medium text-brand-400 hover:text-brand-300"
+              >
+                Select all {upcomingCount} upcoming
+              </button>
+            )}
+            {upcoming.map(renderDay)}
+          </div>
         </details>
       )}
 

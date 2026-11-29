@@ -34,9 +34,16 @@ test.describe('Transactions', () => {
     await reloadAfterWrites(page);
     await waitForDB(page);
     await page.getByRole('button', { name: 'Select', exact: true }).click();
-    await page.getByRole('button', { name: 'Select all 3' }).click();
+    // Upcoming is folded: "Select all shown" leaves the hidden entries alone.
+    await page.getByRole('button', { name: 'Select all shown' }).click();
+    await expect(page.getByText('2 selected')).toBeVisible();
+    await page.getByRole('button', { name: 'Clear' }).click();
+    await expect(page.getByText('0 selected')).toBeVisible();
+
+    // Opened, its own "Select all" picks just the scheduled ones.
+    await page.getByText('3 scheduled').click();
+    await page.getByRole('button', { name: 'Select all 3 upcoming' }).click();
     await expect(page.getByText('3 selected')).toBeVisible();
-    // The list opens to show what's picked.
     await expect(page.locator('main li', { hasText: 'Auto Loan EMI' })).toHaveCount(3);
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(page.getByRole('dialog')).toContainText('You can undo it straight after.');
@@ -46,20 +53,18 @@ test.describe('Transactions', () => {
     await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
     await expect(page.getByText('3 scheduled')).toBeVisible();
     // Deleting ended picking (its bar would sit under the notice): start again.
+    // Open, "Select all shown" now includes the scheduled ones.
     await page.getByRole('button', { name: 'Select', exact: true }).click();
-    await page.getByRole('button', { name: 'Select all 3' }).click();
+    await page.getByText('3 scheduled').click();
+    await page.getByRole('button', { name: 'Select all shown' }).click();
+    await expect(page.getByText('5 selected')).toBeVisible();
+    await page.getByRole('button', { name: 'Clear' }).click();
+    await page.getByRole('button', { name: 'Select all 3 upcoming' }).click();
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await page.getByRole('button', { name: 'Delete 3' }).click();
     await expect(page.getByText('Upcoming')).toHaveCount(0);
     // What already happened stays.
     await expect(page.locator('main li')).toHaveCount(2);
-
-    // Everything shown, at once.
-    await page.getByRole('button', { name: 'Select', exact: true }).click();
-    await page.getByRole('button', { name: 'Select all shown' }).click();
-    await expect(page.getByText('2 selected')).toBeVisible();
-    await page.getByRole('button', { name: 'Clear' }).click();
-    await expect(page.getByText('0 selected')).toBeVisible();
   });
 
   test('shows transactions grouped by date', async ({ page }) => {

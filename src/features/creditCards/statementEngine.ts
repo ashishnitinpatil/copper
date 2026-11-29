@@ -62,7 +62,7 @@ export async function getCreditCardStatements(
     const statementBalance = showClosed
       ? closedBill - sums.paid
       : Math.max(0, sums.open - (sums.paid - closedBill));
-    const dueDate = getNextDueDate(todayDate, cycleEnd, dueDay);
+    const dueDate = getNextDueDate(cycleEnd, dueDay);
 
     const dueDateObj = new Date(dueDate + 'T00:00:00');
     const diffMs = dueDateObj.getTime() - todayDate.getTime();
@@ -143,9 +143,8 @@ function clampToMonth(year: number, month: number, day: number): Date {
 }
 
 /** When the bill of the statement closing on `statement` is due. */
-export const billDueDate = (statement: string, dueDay: number) => getNextDueDate(new Date(), statement, dueDay);
 
-function getNextDueDate(_: Date, cycleEnd: string, dueDay: number): string {
+export function getNextDueDate(cycleEnd: string, dueDay: number): string {
   const endDate = new Date(cycleEnd + 'T00:00:00');
   let dueDate: Date;
   if (dueDay > endDate.getDate()) {
@@ -191,7 +190,7 @@ export async function getCardBills(db: DB, today: string = toDateString()): Prom
   const plans = cards.length ? await listCardPlans(db) : [];
   for (const card of cards) {
     const statementDate = dayBefore(getCycleDates(todayDate, card.statement_day!).cycleStart);
-    const dueDate = card.due_day ? getNextDueDate(todayDate, statementDate, card.due_day) : null;
+    const dueDate = card.due_day ? getNextDueDate(statementDate, card.due_day) : null;
     const payBy = dueDate && dueDate > today ? dueDate : today;
     const [row] = await db.execO<{ owed: number; paid: number }>(
       `SELECT ? + COALESCE(SUM(CASE WHEN occurred_on <= ? AND (? = '' OR occurred_on >= ?) THEN amount_minor END), 0) AS owed,

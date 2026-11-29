@@ -42,7 +42,8 @@ test.describe('App bootstrap', () => {
   });
 
   // A save is in storage when it returns, so closing or reloading the tab
-  // straight after never loses it (cr-sqlite's "relaxed" mode lost ~1 in 10).
+  // straight after never loses it. Large writes keep storage busy: with these
+  // rows cr-sqlite's "relaxed" mode lost a save on every run.
   test('a save survives an immediate reload', async ({ page }) => {
     await resetAndLoad(page);
     await appSql(page, 'CREATE TABLE saves(x, pad)');

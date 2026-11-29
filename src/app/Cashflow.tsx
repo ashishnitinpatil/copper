@@ -9,7 +9,7 @@ import { listAccounts, getAccountBalances, type AccountBalance } from '@/db/quer
 import { listRecurringRules } from '@/db/queries/recurring';
 import type { RecurringTemplate } from '@/db/queries/recurring';
 import { upcomingOccurrences } from '@/features/recurring/frequencies';
-import { billDueDate, getCreditCardStatements, type StatementInfo } from '@/features/creditCards/statementEngine';
+import { getCreditCardStatements, getNextDueDate, type StatementInfo } from '@/features/creditCards/statementEngine';
 import { listCardPlans, type CardPlanInfo } from '@/db/queries/cardPlans';
 import { planSchedule } from '@/features/creditCards/plans';
 import type { Account, RecurringRule } from '@/db/types';
@@ -236,7 +236,7 @@ export function Cashflow() {
       const shown = ccStatements.find((s) => s.account.id === card.id)?.cycleEnd ?? todayStr;
       for (const i of planSchedule(plan, plan.statement_day)) {
         if (i.statement <= shown) continue;
-        const due = billDueDate(i.statement, card.due_day ?? plan.statement_day);
+        const due = getNextDueDate(i.statement, card.due_day ?? plan.statement_day);
         if (due <= todayStr || due > endDateStr) continue;
         const key = `${card.id}:${due}`;
         const cur = instalments.get(key) ?? { date: due, card, amount: 0 };
