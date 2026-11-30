@@ -64,6 +64,21 @@ test.describe('Quick Entry', () => {
     const usual = page.getByRole('button', { name: /Food & Dining/ });
     await expect(usual.getByText('Last time')).toBeVisible();
     await expect(page.getByText('Last time')).toHaveCount(1);
+
+    // With something else used since, both come first: last time's, then the last used.
+    await note.fill('');
+    await page.getByRole('button', { name: '5', exact: true }).click();
+    await page.getByRole('button', { name: /Transport/ }).click();
+    await expect(page.getByText(/✓ Transport/)).toBeVisible();
+    await note.fill('Coffee with Sam');
+    const tiles = page
+      .getByRole('radiogroup', { name: 'Order categories' })
+      .locator('xpath=following-sibling::div[1]')
+      .getByRole('button');
+    await expect(tiles.nth(0)).toContainText('Last time');
+    await expect(tiles.nth(0)).toContainText('Food & Dining');
+    await expect(tiles.nth(1)).toContainText('Last used');
+    await expect(tiles.nth(1)).toContainText('Transport');
   });
 
   test('on a computer, search narrows the categories and Enter saves to the best match', async ({ page }) => {

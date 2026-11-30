@@ -246,13 +246,17 @@ export function QuickEntry() {
       }
       shown.sort((a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0) || byName(a, b));
     }
-    const last = lastUsedId ? byId.get(lastUsedId) : undefined;
-    if (!last) return shown;
-    const at = shown.findIndex((c) => c.id === last.id);
-    // A subcategory gets its own tile up front; its parent keeps its place.
-    const first: Tile = at >= 0 ? shown.splice(at, 1)[0] : { ...last, under: underName(last) };
-    return [first, ...shown];
-  }, [topLevel, byId, mode, order, usageState.data, lastUsedId, underName]);
+    // The category this note went with last time, then the last one used, up
+    // front. A subcategory gets its own tile there; its parent keeps its place.
+    const first: Tile[] = [];
+    for (const id of new Set([lastCategoryId, lastUsedId])) {
+      const c = id ? byId.get(id) : undefined;
+      if (!c || c.kind !== mode) continue;
+      const at = shown.findIndex((t) => t.id === c.id);
+      first.push(at >= 0 ? shown.splice(at, 1)[0] : { ...c, under: underName(c) });
+    }
+    return [...first, ...shown];
+  }, [topLevel, byId, mode, order, usageState.data, lastCategoryId, lastUsedId, underName]);
   const searched = useMemo((): Tile[] => {
     const q = search.trim();
     if (!q) return filteredCategories;
@@ -272,8 +276,8 @@ export function QuickEntry() {
   const reserveCount = useMemo(() => {
     const expense = topLevel.filter((c) => c.kind === 'expense').length;
     const income = topLevel.filter((c) => c.kind === 'income').length;
-    // One more for a last-used subcategory's tile.
-    return Math.max(expense, income) + 1;
+    // Two more for "Last time" and "Last used" subcategories' tiles.
+    return Math.max(expense, income) + 2;
   }, [topLevel]);
 
   // The keypad can do sums ("120+35"); the amount is the answer, to the currency's decimals.
