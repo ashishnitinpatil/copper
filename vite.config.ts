@@ -26,6 +26,19 @@ export default defineConfig({
         return code.replace(relaxed, '{ durability: "default" }');
       },
     },
+    // After any schema change, cr-sqlite's automigrateTo VACUUMs: it rewrites
+    // the whole database, all of it held in memory until it commits. On a phone
+    // with a big book that kept the app on its loading screen for minutes, and
+    // started over each time the app was closed. Nothing needs it; skip it.
+    {
+      name: 'crsqlite-no-vacuum-on-migrate',
+      transform(code, id) {
+        if (!id.includes('@vlcn.io/crsqlite-wasm/dist/DB.js')) return;
+        const vacuum = 'await this.exec(`VACUUM;`);';
+        if (!code.includes(vacuum)) throw new Error('crsqlite-wasm changed: re-check automigrateTo’s VACUUM');
+        return code.replace(vacuum, '');
+      },
+    },
     react(),
     VitePWA({
       registerType: 'prompt',

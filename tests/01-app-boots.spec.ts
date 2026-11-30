@@ -54,4 +54,32 @@ test.describe('App bootstrap', () => {
       expect(await appSql(page, 'SELECT count(*) FROM saves WHERE x = ?', [i])).toEqual([[1]]);
     }
   });
+
+  test('a column added since the book was last opened goes on without a full migration', async ({ page }) => {
+    await resetAndLoad(page);
+    const reopen = async () => {
+      await page.reload();
+      await page.waitForFunction(() => !!(window as { __copperDb?: unknown }).__copperDb);
+    };
+    const version = await appSql(page, "SELECT value FROM crsql_master WHERE key = 'schema_version'");
+    // The book as an older Copper left it: a plan, and no share_bp column yet.
+    await appSql(page, "INSERT INTO card_plans (id, card_id, transaction_id, principal_minor, months) VALUES ('p1', 'c', 't', 900000, 12)");
+    await appSql(page, "SELECT crsql_begin_alter('card_plans')");
+    await appSql(page, 'ALTER TABLE card_plans DROP COLUMN share_bp');
+    await appSql(page, "SELECT crsql_commit_alter('card_plans')");
+    await appSql(page, "UPDATE crsql_master SET value = 1 WHERE key = 'schema_version'");
+    await reopen();
+
+    expect(await appSql(page, "SELECT value FROM crsql_master WHERE key = 'schema_version'")).toEqual(version);
+    expect(await appSql(page, "SELECT principal_minor, months, share_bp FROM card_plans WHERE id = 'p1'")).toEqual([[900000, 12, null]]);
+    // The new column syncs like the rest.
+    await appSql(page, "UPDATE card_plans SET share_bp = 300 WHERE id = 'p1'");
+    expect(await appSql(page, "SELECT val FROM crsql_changes WHERE \"table\" = 'card_plans' AND cid = 'share_bp'")).toEqual([[300]]);
+
+    // Only the schema's text changed (a comment, say): nothing to add, the version moves on.
+    await appSql(page, "UPDATE crsql_master SET value = 1 WHERE key = 'schema_version'");
+    await reopen();
+    expect(await appSql(page, "SELECT value FROM crsql_master WHERE key = 'schema_version'")).toEqual(version);
+    expect(await appSql(page, "SELECT share_bp FROM card_plans WHERE id = 'p1'")).toEqual([[300]]);
+  });
 });

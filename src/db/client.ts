@@ -1,5 +1,6 @@
 import { getSQLite, type DB } from './wasm';
 import { SCHEMA_NAME, SCHEMA_SQL } from './schema';
+import { addNewColumns } from './migrate';
 import { seedIfEmpty } from './seed';
 import { materializeDueRecurrences } from './queries/recurring';
 import { materializeLoanPayments } from './queries/loans';
@@ -111,6 +112,8 @@ export async function openDB(): Promise<DB> {
     }
     const sqlite = await getSQLite();
     const db = await sqlite.open(DB_FILE);
+    // Columns added since this book was last opened go on cheaply first (see migrate.ts).
+    await addNewColumns(sqlite, db, SCHEMA_NAME, SCHEMA_SQL);
     await db.automigrateTo(SCHEMA_NAME, SCHEMA_SQL);
     // A large sync drops indexes while it applies (see applyRemoteChanges); if
     // the page was closed mid-way, put back any that are missing.
