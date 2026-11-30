@@ -45,6 +45,7 @@ export type CardPlanInput = Pick<
   | 'fee_minor'
   | 'first_statement'
   | 'interest_upfront'
+  | 'share_bp'
 > & {
   /** Statements already past whose interest is recorded some other way: skip adding it. */
   billedThrough?: string;
@@ -54,8 +55,8 @@ export async function createCardPlan(db: DB, input: CardPlanInput): Promise<stri
   const id = uuid();
   await db.exec(
     `INSERT INTO card_plans (id, card_id, transaction_id, principal_minor, months, rate_bp, method, fee_minor,
-       first_statement, billed_through, created_at, interest_upfront)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       first_statement, billed_through, created_at, interest_upfront, share_bp)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       input.card_id,
@@ -69,6 +70,7 @@ export async function createCardPlan(db: DB, input: CardPlanInput): Promise<stri
       input.billedThrough ?? '',
       nowIso(),
       input.interest_upfront,
+      input.share_bp,
     ],
   );
   await materializeCardPlans(db);
@@ -84,12 +86,22 @@ export async function createCardPlan(db: DB, input: CardPlanInput): Promise<stri
 export async function updateCardPlan(
   db: DB,
   id: string,
-  terms: Pick<CardPlan, 'principal_minor' | 'months' | 'rate_bp' | 'method' | 'fee_minor' | 'first_statement'>,
+  terms: Pick<CardPlan, 'principal_minor' | 'months' | 'rate_bp' | 'method' | 'fee_minor' | 'first_statement' | 'share_bp'>,
 ): Promise<void> {
   await db.exec(
-    `UPDATE card_plans SET principal_minor = ?, months = ?, rate_bp = ?, method = ?, fee_minor = ?, first_statement = ?
+    `UPDATE card_plans SET principal_minor = ?, months = ?, rate_bp = ?, method = ?, fee_minor = ?, first_statement = ?,
+       share_bp = ?
      WHERE id = ?`,
-    [terms.principal_minor, terms.months, terms.rate_bp, terms.method, terms.fee_minor, terms.first_statement, id],
+    [
+      terms.principal_minor,
+      terms.months,
+      terms.rate_bp,
+      terms.method,
+      terms.fee_minor,
+      terms.first_statement,
+      terms.share_bp,
+      id,
+    ],
   );
   const [plan] = await db.execO<CardPlanInfo>(`${PLANS} WHERE p.id = ?`, [id]);
   // Not once settled: the refund was worked out from the old figure.

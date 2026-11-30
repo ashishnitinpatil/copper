@@ -175,4 +175,6 @@ export interface CardPlan {
   settle_fee_minor: number | null;
   /** 1: all the interest goes on the card when the plan starts; 0: each statement's; null: by method (flat → 1). */
   interest_upfront: number | null;
+  /** A balance transfer: each statement bills this share of the amount (300 is 3%), the last one the rest; null: equal instalments. */
+  share_bp: number | null;
 }

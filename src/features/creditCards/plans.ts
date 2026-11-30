@@ -6,6 +6,8 @@ import { dueDateAfter, monthlyPayment, splitPayment } from '@/features/loans/loa
 // statement bills only one instalment of it, plus that month's interest. The
 // interest works like a loan's: on what's still owed ("reducing", what a
 // monthly rate on the card usually means) or on the amount converted ("flat").
+// A balance transfer is billed another way: a share of the amount each month
+// (3%, say) and the rest on the last statement, with no interest.
 
 export interface Instalment {
   /** 1-based. */
@@ -24,7 +26,7 @@ type PlanTerms = Pick<
   CardPlan,
   'principal_minor' | 'months' | 'rate_bp' | 'method' | 'fee_minor' | 'first_statement' | 'settled_on'
 > &
-  Partial<Pick<CardPlan, 'interest_upfront'>>;
+  Partial<Pick<CardPlan, 'interest_upfront' | 'share_bp'>>;
 
 /**
  * Whether the bank puts all the interest on the card when the plan starts (as
@@ -34,8 +36,11 @@ type PlanTerms = Pick<
 export const interestUpfront = (plan: Pick<CardPlan, 'method'> & Partial<Pick<CardPlan, 'interest_upfront'>>) =>
   plan.interest_upfront == null ? plan.method === 'flat' : plan.interest_upfront === 1;
 
-/** The fixed monthly instalment (principal + interest). */
-export function instalmentAmount(plan: Pick<CardPlan, 'principal_minor' | 'months' | 'rate_bp' | 'method'>): number {
+/** The fixed monthly instalment (principal + interest); a balance transfer's monthly share. */
+export function instalmentAmount(
+  plan: Pick<CardPlan, 'principal_minor' | 'months' | 'rate_bp' | 'method'> & Partial<Pick<CardPlan, 'share_bp'>>,
+): number {
+  if (plan.share_bp) return Math.round((plan.principal_minor * plan.share_bp) / 10_000);
   return monthlyPayment(plan.method, plan.principal_minor, plan.rate_bp, plan.months);
 }
 
@@ -55,9 +60,14 @@ export function planSchedule(plan: PlanTerms, statementDay: number): Instalment[
       out.push({ n: i + 1, statement, principal: owed, interest: 0, fee, settled: true });
       break;
     }
-    const s = splitPayment(owed, terms);
-    // The last instalment takes whatever rounding left over.
+    // The last instalment takes whatever rounding left over (a balance transfer's: all the rest).
     const last = i === plan.months - 1;
+    if (plan.share_bp) {
+      out.push({ n: i + 1, statement, principal: last ? owed : Math.min(owed, payment), interest: 0, fee });
+      owed -= out[out.length - 1].principal;
+      continue;
+    }
+    const s = splitPayment(owed, terms);
     const principal = last ? owed : s.principal;
     const interest = last && flatInterest != null ? Math.max(0, flatInterest - interestSoFar) : s.interest;
     out.push({ n: i + 1, statement, principal, interest, fee });

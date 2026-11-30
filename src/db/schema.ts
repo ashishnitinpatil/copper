@@ -83,7 +83,9 @@ CREATE INDEX IF NOT EXISTS idx_tx_payment_of ON transactions(payment_of);
 -- whose interest entry was added (or the entry's date, once interest put on up
 -- front is added). interest_upfront: the bank puts all the interest on the
 -- card when the plan starts (null: yes for flat plans). Settling early bills
--- what's left at once.
+-- what's left at once. share_bp: a balance transfer's way (no interest): each
+-- statement bills this share of the amount (basis points: 3% is 300), and the
+-- last one bills the rest; null for equal instalments.
 CREATE TABLE IF NOT EXISTS card_plans (
   id               TEXT NOT NULL PRIMARY KEY DEFAULT '',
   card_id          TEXT NOT NULL DEFAULT '',
@@ -98,7 +100,8 @@ CREATE TABLE IF NOT EXISTS card_plans (
   created_at       TEXT NOT NULL DEFAULT '',
   settled_on       TEXT,
   settle_fee_minor INTEGER,
-  interest_upfront INTEGER
+  interest_upfront INTEGER,
+  share_bp         INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_card_plans_card ON card_plans(card_id);

@@ -27,6 +27,38 @@ async function cardWithSpending(page: Page) {
 }
 
 test.describe('Card instalment plans', () => {
+  test('a balance transfer: a share each month, the rest on the last bill', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-12T09:00:00'));
+    await cardWithSpending(page);
+    await page.goto('/transactions');
+    await waitForDB(page);
+    await page.locator('main li', { hasText: 'Laptop' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit transaction' });
+    await dialog.getByRole('button', { name: 'Pay in instalments…' }).click();
+    await dialog.getByLabel('Billed as').selectOption('share');
+    await expect(dialog.getByLabel('Interest rate (%)')).toHaveCount(0);
+    await expect(dialog.getByLabel('Each month (% of the amount)')).toHaveValue('3');
+    await expect(dialog.getByText('₹360.00 a month for 11 months, then ₹8,040.00 · no interest')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Start plan' }).click();
+    await expect(dialog.getByText('Instalments · 1 of 12 billed')).toBeVisible();
+    await expect(dialog.getByText('₹360.00 a month for 11 months, then ₹8,040.00 · 3% a month · no interest')).toBeVisible();
+    await expect(dialog.getByText('₹11,640.00')).toBeVisible();
+
+    // The bill: 1,000 of other spending + the first 360.
+    await page.goto('/dashboard');
+    await waitForDB(page);
+    const reminder = page.locator('div', { has: page.getByRole('heading', { name: 'Card bill to pay' }) }).last();
+    await expect(reminder).toContainText('1,360.00 on the');
+
+    // Reopened, the form keeps the balance-transfer terms.
+    await page.goto('/transactions');
+    await waitForDB(page);
+    await page.locator('main li', { hasText: 'Laptop' }).click();
+    await dialog.getByRole('button', { name: 'Change plan' }).click();
+    await expect(dialog.getByLabel('Billed as')).toHaveValue('share');
+    await expect(dialog.getByLabel('Each month (% of the amount)')).toHaveValue('3');
+  });
+
   test('a purchase paid in instalments: the bill asks only for this month’s share', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-11-12T09:00:00'));
     await cardWithSpending(page);

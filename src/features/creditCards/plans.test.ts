@@ -92,4 +92,18 @@ describe('card instalment plans', () => {
     // Monthly interest: only principal is left to bill.
     expect(unbilledAfter({ ...plan, interest_upfront: 0 }, 3, '2025-12-31')).toBe(1_000_000);
   });
+
+  it('a balance transfer: 3% of the amount a month for 11 months, the rest on the 12th, no interest', () => {
+    const bt = { ...plan, principal_minor: 900_000, months: 12, rate_bp: 0, share_bp: 300, first_statement: '2026-10-11' };
+    expect(instalmentAmount(bt)).toBe(27_000);
+    const s = planSchedule(bt, 11);
+    expect(s.map((i) => i.principal)).toEqual([...Array(11).fill(27_000), 603_000]);
+    expect(s.every((i) => i.interest === 0)).toBe(true);
+    expect(s[11].statement).toBe('2027-09-11');
+    expect(unbilledAfter(bt, 11, '2026-12-11')).toBe(900_000 - 3 * 27_000);
+    // A share that pays it off early just stops.
+    expect(planSchedule({ ...bt, share_bp: 1_000 }, 11)).toHaveLength(10);
+    // Settled early: the rest at once, as for any plan.
+    expect(planSchedule({ ...bt, settled_on: '2027-01-01' }, 11).at(-1)).toMatchObject({ principal: 900_000 - 3 * 27_000, settled: true });
+  });
 });

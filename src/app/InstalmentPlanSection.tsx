@@ -42,6 +42,15 @@ interface Props {
 const shortDate = (s: string) =>
   parseDateString(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
+/** "₹1,000.00 a month", or a balance transfer's "₹270.00 a month for 11 months, then ₹6,030.00". */
+function paymentsText(terms: Parameters<typeof planSchedule>[0], statementDay: number, money: (n: number) => string) {
+  const each = `${money(instalmentAmount(terms))} a month`;
+  const schedule = planSchedule(terms, statementDay);
+  const last = schedule[schedule.length - 1];
+  if (!terms.share_bp || !last || last.settled || schedule.length < 2) return each;
+  return `${each} for ${schedule.length - 1} months, then ${money(last.principal)}`;
+}
+
 /**
  * On a card entry's edit dialog: pay it back in monthly instalments (an EPP, or
  * a loan on the card), and later see how far along it is, change it, or settle
@@ -70,7 +79,7 @@ export function InstalmentPlanSection({ card, transactionId, amount, date }: Pro
         <PlanSummary plan={plan} currency={card.currency} />
       ) : mode === 'idle' ? (
         <div className="flex items-center justify-between gap-3">
-          <p className="text-xs text-slate-400">Converted to monthly instalments (EPP), or a loan on the card?</p>
+          <p className="text-xs text-slate-400">Converted to monthly instalments (EPP), a balance transfer, or a loan on the card?</p>
           <Button size="sm" variant="secondary" onClick={() => setMode('edit')}>
             <CalendarClock className="h-4 w-4" />
             Pay in instalments…
@@ -116,7 +125,9 @@ function PlanSummary({ plan, currency }: { plan: CardPlanInfo; currency: string 
         {progressLabel({ left, next, ...progress }, true)}
       </div>
       <p className="text-xs text-slate-400">
-        {money(instalmentAmount(plan))} a month for {plan.months} months
+        {plan.share_bp
+          ? `${paymentsText(plan, plan.statement_day, money)} · ${plan.share_bp / 100}% a month`
+          : `${money(instalmentAmount(plan))} a month for ${plan.months} months`}
         {plan.rate_bp > 0
           ? ` · ${bpToMonthlyRate(plan.rate_bp)}% a month ${plan.method === 'flat' ? 'flat' : 'on what’s left'}`
           : ' · no interest'}
@@ -162,6 +173,9 @@ function PlanForm({
   const [rateUnit, setRateUnit] = useState<'month' | 'year'>('month');
   const [rateInput, setRateInput] = useState(plan ? String(bpToMonthlyRate(plan.rate_bp)) : '0');
   const [method, setMethod] = useState<'reducing' | 'flat'>(plan?.method ?? 'reducing');
+  // A balance transfer: a share of the amount each month, the rest at the end, no interest.
+  const [byShare, setByShare] = useState(!!plan?.share_bp);
+  const [shareInput, setShareInput] = useState(plan?.share_bp ? String(plan.share_bp / 100) : '3');
   const [feeInput, setFeeInput] = useState(plan?.fee_minor ? String(fromMinor(plan.fee_minor, currency)) : '');
   const [first, setFirst] = useState(plan?.first_statement ?? firstChoices[0]);
   const [addPast, setAddPast] = useState(false);
@@ -171,12 +185,15 @@ function PlanForm({
 
   const principal = parseAmount(principalInput, currency);
   const months = Math.floor(Number(monthsInput));
-  const rateNumber = Number(rateInput || 0);
+  const rateNumber = byShare ? 0 : Number(rateInput || 0);
+  const shareNumber = Number(shareInput);
+  const shareBp = byShare ? Math.round(shareNumber * 100) : null;
   const rateBp = rateUnit === 'month' ? monthlyRateToBp(rateNumber) : Math.round(rateNumber * 100);
   const fee = feeInput ? parseAmount(feeInput, currency) : 0;
   const valid =
     !!principal && principal > 0 && principal <= amount && months >= 1 && months <= 120 &&
-    Number.isFinite(rateNumber) && rateNumber >= 0 && fee != null && fee >= 0;
+    Number.isFinite(rateNumber) && rateNumber >= 0 && fee != null && fee >= 0 &&
+    (shareBp == null || (shareBp > 0 && shareBp <= 10_000));
 
   const terms = valid
     ? {
@@ -187,6 +204,7 @@ function PlanForm({
         fee_minor: fee!,
         first_statement: first,
         settled_on: null,
+        share_bp: shareBp,
       }
     : null;
   const upfront = upfrontChoice ?? method === 'flat';
@@ -248,33 +266,46 @@ function PlanForm({
         />
         <Input label="Months" inputMode="numeric" value={monthsInput} onChange={(e) => setMonthsInput(e.target.value)} />
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1">
-          <Input
-            label="Interest rate (%)"
-            inputMode="decimal"
-            value={rateInput}
-            onChange={(e) => setRateInput(e.target.value)}
-          />
-          <Select
-            aria-label="Interest rate per"
-            value={rateUnit}
-            onChange={(e) => {
-              const unit = e.target.value as 'month' | 'year';
-              // Keep the same rate, shown the new way.
-              if (rateNumber) setRateInput(String(unit === 'year' ? Number((rateNumber * 12).toFixed(4)) : Number((rateNumber / 12).toFixed(4))));
-              setRateUnit(unit);
-            }}
-          >
-            <option value="month">a month</option>
-            <option value="year">a year</option>
+      <Select label="Billed as" value={byShare ? 'share' : 'equal'} onChange={(e) => setByShare(e.target.value === 'share')}>
+        <option value="equal">Equal monthly instalments</option>
+        <option value="share">A share each month, the rest at the end (balance transfer)</option>
+      </Select>
+      {byShare ? (
+        <Input
+          label="Each month (% of the amount)"
+          inputMode="decimal"
+          value={shareInput}
+          onChange={(e) => setShareInput(e.target.value)}
+        />
+      ) : (
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <Input
+              label="Interest rate (%)"
+              inputMode="decimal"
+              value={rateInput}
+              onChange={(e) => setRateInput(e.target.value)}
+            />
+            <Select
+              aria-label="Interest rate per"
+              value={rateUnit}
+              onChange={(e) => {
+                const unit = e.target.value as 'month' | 'year';
+                // Keep the same rate, shown the new way.
+                if (rateNumber) setRateInput(String(unit === 'year' ? Number((rateNumber * 12).toFixed(4)) : Number((rateNumber / 12).toFixed(4))));
+                setRateUnit(unit);
+              }}
+            >
+              <option value="month">a month</option>
+              <option value="year">a year</option>
+            </Select>
+          </div>
+          <Select label="Charged" value={method} onChange={(e) => setMethod(e.target.value as 'reducing' | 'flat')}>
+            <option value="reducing">On what’s left</option>
+            <option value="flat">Flat, on the full amount</option>
           </Select>
         </div>
-        <Select label="Charged" value={method} onChange={(e) => setMethod(e.target.value as 'reducing' | 'flat')}>
-          <option value="reducing">On what’s left</option>
-          <option value="flat">Flat, on the full amount</option>
-        </Select>
-      </div>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <Input
           label="Processing fee"
@@ -294,7 +325,7 @@ function PlanForm({
 
       {terms && schedule.length > 0 && (
         <p className="text-xs text-slate-400">
-          <span className="font-medium text-slate-200">{money(instalmentAmount(terms))} a month</span>
+          <span className="font-medium text-slate-200">{paymentsText(terms, statementDay, money)}</span>
           {totalInterest > 0 ? ` · ${money(totalInterest)} interest in all` : ' · no interest'}
           {fee ? ` · ${money(fee)} fee on the first statement` : ''}.
           {totalInterest > 0 && (upfront ? ' All the interest goes on the card at the start.' : ' Each statement adds its interest to the card.')}
