@@ -27,6 +27,36 @@ test.describe('Reports', () => {
     await expect(page.getByText('₹500.00').first()).toBeVisible();
   });
 
+  test('a category opens its entries, biggest first, here and on the dashboard', async ({ page }) => {
+    await resetAndLoad(page, '/add');
+    await waitForDB(page);
+    const note = page.getByRole('textbox', { name: 'Note' });
+    for (const [amount, text] of [['40', 'Tea'], ['300', 'Dinner out'], ['75', 'Lunch']]) {
+      await note.fill(text);
+      await addExpense(page, amount, /Food & Dining/);
+    }
+    await addExpense(page, '200', /Transport/);
+
+    for (const where of ['/reports', '/dashboard']) {
+      await page.goto(where);
+      await waitForDB(page);
+      await page.locator('li', { hasText: 'Food & Dining' }).getByRole('button').first().click();
+      const dialog = page.getByRole('dialog', { name: 'Food & Dining' });
+      await expect(dialog).toContainText('3 entries');
+      const rows = dialog.getByRole('listitem');
+      await expect(rows).toHaveCount(3);
+      await expect(rows.nth(0)).toContainText('Dinner out');
+      await expect(rows.nth(0)).toContainText('₹300.00');
+      await expect(rows.nth(1)).toContainText('Lunch');
+      await expect(rows.nth(2)).toContainText('Tea');
+      // An entry opens Transactions on its day, to edit it there.
+      await rows.nth(0).getByRole('link').click();
+      await expect(page).toHaveURL(/\/transactions\?category=.+&type=expense&from=\d{4}-\d\d-\d\d&to=/);
+      await expect(page.locator('main li', { hasText: 'Dinner out' })).toBeVisible();
+      await expect(page.locator('main li', { hasText: 'Transport' })).toHaveCount(0);
+    }
+  });
+
   test('step back a month, then pick custom dates', async ({ page }) => {
     await resetAndLoad(page, '/add');
     await waitForDB(page);

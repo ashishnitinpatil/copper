@@ -13,6 +13,7 @@ import { categoryStyle } from '@/lib/categoryStyle';
 import { distinctColors } from '@/lib/distinctColors';
 import { endOfMonth, startOfMonth, toDateString } from '@/lib/dates';
 import { useAppSettings } from './AppSettingsProvider';
+import { CategoryEntries, type PickedCategory } from './CategoryEntries';
 
 /**
  * "How am I doing?" at the top of the Dashboard: what came in, what went out,
@@ -115,6 +116,7 @@ export function Glance() {
   const [period, setPeriod] = useState<Period>('month');
   const { defaultCurrency: currency, fxRates } = useAppSettings();
   const [activeSlice, setActiveSlice] = useState<string | null>(null);
+  const [picked, setPicked] = useState<PickedCategory | null>(null);
   const ranges = useMemo(() => rangesFor(period, new Date()), [period]);
 
   const deps = ['transactions', 'categories', 'accounts'];
@@ -291,35 +293,38 @@ export function Glance() {
                   const c = categories.find((x) => x.id === s.id);
                   const pct = spent > 0 ? (s.value / spent) * 100 : 0;
                   return (
-                    <li
-                      key={s.id}
-                      onPointerEnter={() => setActiveSlice(s.id)}
-                      onPointerLeave={() => setActiveSlice(null)}
-                      className={`flex items-center gap-3 rounded-lg px-2 py-1.5 transition ${
-                        activeSlice === s.id ? 'bg-slate-800/70' : ''
-                      }`}
-                    >
-                      {c ? (
-                        <CategoryCoin name={c.name} color={c.color} icon={c.icon} size="sm" />
-                      ) : (
-                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-xs text-slate-400">
-                          +{categories.length - TOP}
-                        </span>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-baseline justify-between gap-2 text-sm">
-                          <span className="truncate text-slate-50">{s.label}</span>
-                          <span className="shrink-0 tabular-nums text-slate-200">{formatMoney(s.value, currency)}</span>
-                        </div>
-                        <div className="mt-1 flex items-center gap-2">
-                          <div className="h-1.5 flex-1 rounded-full bg-slate-800">
-                            <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: s.color }} />
-                          </div>
-                          <span className="w-9 text-right text-xs tabular-nums text-slate-500">
-                            {pct > 0 && pct < 1 ? '<1' : pct.toFixed(0)}%
+                    <li key={s.id} onPointerEnter={() => setActiveSlice(s.id)} onPointerLeave={() => setActiveSlice(null)}>
+                      <button
+                        type="button"
+                        // The grey "N more" row has no one category: Reports lists them all.
+                        disabled={!c}
+                        onClick={() => c && setPicked({ id: c.id === 'none' ? null : c.id, name: c.name })}
+                        className={`flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition enabled:hover:bg-slate-800/70 ${
+                          activeSlice === s.id ? 'bg-slate-800/70' : ''
+                        }`}
+                      >
+                        {c ? (
+                          <CategoryCoin name={c.name} color={c.color} icon={c.icon} size="sm" />
+                        ) : (
+                          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-xs text-slate-400">
+                            +{categories.length - TOP}
                           </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-2 text-sm">
+                            <span className="truncate text-slate-50">{s.label}</span>
+                            <span className="shrink-0 tabular-nums text-slate-200">{formatMoney(s.value, currency)}</span>
+                          </div>
+                          <div className="mt-1 flex items-center gap-2">
+                            <div className="h-1.5 flex-1 rounded-full bg-slate-800">
+                              <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: s.color }} />
+                            </div>
+                            <span className="w-9 text-right text-xs tabular-nums text-slate-500">
+                              {pct > 0 && pct < 1 ? '<1' : pct.toFixed(0)}%
+                            </span>
+                          </div>
                         </div>
-                      </div>
+                      </button>
                     </li>
                   );
                 })}
@@ -333,6 +338,12 @@ export function Glance() {
           )}
         </>
       )}
+      <CategoryEntries
+        category={picked}
+        from={ranges.current.from}
+        to={ranges.current.to}
+        onClose={() => setPicked(null)}
+      />
     </Card>
   );
 }

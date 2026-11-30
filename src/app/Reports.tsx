@@ -14,6 +14,7 @@ import {
 import { categoryStyle } from '@/lib/categoryStyle';
 import { distinctColors } from '@/lib/distinctColors';
 import { useAppSettings } from './AppSettingsProvider';
+import { CategoryEntries, type PickedCategory } from './CategoryEntries';
 import { CashflowTrendChart } from '@/components/charts/CashflowTrendChart';
 import { CategoryDonut, type DonutSlice } from '@/components/charts/CategoryDonut';
 import { CategoryCoin } from '@/components/ui/CategoryCoin';
@@ -84,6 +85,7 @@ export function Reports() {
   const [range, setRange] = useState<Span>(() => ({ from: periodStart('month', today), to: today }));
   const [compare, setCompare] = useState(false);
   const [activeSlice, setActiveSlice] = useState<string | null>(null);
+  const [picked, setPicked] = useState<PickedCategory | null>(null);
   const [showUpcoming, setShowUpcoming] = useState(false);
   const { defaultCurrency: currency, fxRates } = useAppSettings();
 
@@ -320,26 +322,31 @@ export function Reports() {
                         key={c.category_id}
                         onPointerEnter={() => setActiveSlice(slice)}
                         onPointerLeave={() => setActiveSlice(null)}
-                        className={`flex items-center gap-3 rounded-lg px-2 py-1.5 transition ${
-                          activeSlice === slice ? 'bg-slate-800/70' : ''
-                        }`}
                       >
-                        <CategoryCoin name={c.category_name} color={c.category_color} icon={c.category_icon} size="sm" />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-baseline justify-between gap-2 text-sm">
-                            <span className="truncate text-slate-50">{c.category_name}</span>
-                            <span className="shrink-0 tabular-nums text-slate-200">{formatMoney(c.total, currency)}</span>
-                          </div>
-                          <div className="mt-1 flex items-center gap-2">
-                            <div className="h-1.5 flex-1 rounded-full bg-slate-800">
-                              <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
+                        <button
+                          type="button"
+                          onClick={() => setPicked({ id: c.category_id || null, name: c.category_name })}
+                          className={`flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left transition hover:bg-slate-800/70 ${
+                            activeSlice === slice ? 'bg-slate-800/70' : ''
+                          }`}
+                        >
+                          <CategoryCoin name={c.category_name} color={c.category_color} icon={c.category_icon} size="sm" />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-baseline justify-between gap-2 text-sm">
+                              <span className="truncate text-slate-50">{c.category_name}</span>
+                              <span className="shrink-0 tabular-nums text-slate-200">{formatMoney(c.total, currency)}</span>
                             </div>
-                            <span className="w-10 text-right text-xs tabular-nums text-slate-500">{pct > 0 && pct < 1 ? "<1" : pct.toFixed(0)}%</span>
+                            <div className="mt-1 flex items-center gap-2">
+                              <div className="h-1.5 flex-1 rounded-full bg-slate-800">
+                                <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
+                              </div>
+                              <span className="w-10 text-right text-xs tabular-nums text-slate-500">{pct > 0 && pct < 1 ? "<1" : pct.toFixed(0)}%</span>
+                            </div>
+                            {compare && prevSpend.data && (
+                              <RowChange now={c.total} before={prevById.get(c.category_id) ?? 0} currency={currency} />
+                            )}
                           </div>
-                          {compare && prevSpend.data && (
-                            <RowChange now={c.total} before={prevById.get(c.category_id) ?? 0} currency={currency} />
-                          )}
-                        </div>
+                        </button>
                       </li>
                     );
                   })}
@@ -433,6 +440,7 @@ export function Reports() {
           )}
         </>
       )}
+      <CategoryEntries category={picked} from={from} to={to} onClose={() => setPicked(null)} />
     </PageShell>
   );
 }
