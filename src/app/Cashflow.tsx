@@ -13,7 +13,7 @@ import { listCardPlans, type CardPlanInfo } from '@/db/queries/cardPlans';
 import type { Account, RecurringRule } from '@/db/types';
 import { formatMoney } from '@/lib/money';
 import { convert } from '@/lib/fx';
-import { toDateString, addDays, formatHumanDate } from '@/lib/dates';
+import { toDateString, addDays, formatHumanDate, formatRelativeDate } from '@/lib/dates';
 import { useAppSettings } from './AppSettingsProvider';
 import {
   getMonthlyDeltas,
@@ -124,6 +124,11 @@ export function Cashflow() {
   const rules = recurringState.data ?? [];
   const ccStatements = ccState.data ?? [];
   const futureTxns = futureTxnState.data ?? [];
+  const pastDue = ccStatements.filter((s) => s.isPastDue).length;
+  const nextDue = ccStatements
+    .filter((s) => !s.isPastDue)
+    .map((s) => s.dueDate)
+    .sort()[0];
 
   const nonCreditAccounts = useMemo(
     // The Dashboard total's accounts, less "Other" ones: money owed to you (a
@@ -346,9 +351,20 @@ export function Cashflow() {
       {mode === 'forecast' && (
         <>
       {ccStatements.length > 0 && (
-        <Card>
-          <h3 className="mb-3 text-sm font-semibold text-slate-300">Upcoming card bills</h3>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        // Folded: with a few cards it fills a phone's screen before the forecast.
+        // A late bill still shows in the summary.
+        <details className="group rounded-xl border border-slate-800 bg-slate-900/40">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+            <span className="text-sm font-semibold text-slate-300">Upcoming card bills</span>
+            <span className="text-right text-xs text-slate-500">
+              {pastDue > 0 && <span className="font-semibold text-danger">{pastDue} past due · </span>}
+              {ccStatements.length} {ccStatements.length === 1 ? 'card' : 'cards'}
+              {nextDue && ` · next due ${formatRelativeDate(nextDue)}`}{' '}
+              <span className="font-medium text-brand-400 group-open:hidden">Show</span>
+              <span className="hidden font-medium text-brand-400 group-open:inline">Hide</span>
+            </span>
+          </summary>
+          <div className="grid gap-3 border-t border-slate-800 p-4 sm:grid-cols-2 lg:grid-cols-3">
             {ccStatements.map((stmt) => (
               <div
                 key={stmt.account.id}
@@ -379,7 +395,7 @@ export function Cashflow() {
               </div>
             ))}
           </div>
-        </Card>
+        </details>
       )}
 
       <div className="flex gap-1 rounded-lg bg-slate-900 p-1 sm:w-fit">

@@ -40,6 +40,17 @@ test.describe('Card bills', () => {
     await expect(reminder).toContainText(/2,500\.00 on the .+ statement · no payment yet/);
     await expect(reminder).not.toContainText('Amex');
 
+    // Cashflow keeps its card bills folded, saying what's in them.
+    await page.goto('/cashflow');
+    await waitForDB(page);
+    const bills = page.locator('details', { hasText: 'Upcoming card bills' });
+    await expect(bills.locator('summary')).toContainText('next due Nov 18, 2026');
+    await expect(bills.getByText('Billing period', { exact: false }).first()).toBeHidden();
+    await bills.locator('summary').click();
+    await expect(bills.getByText('Due in 6 days (Nov 18, 2026)')).toBeVisible();
+    await page.goto('/dashboard');
+    await waitForDB(page);
+
     // Pay opens a transfer from the card's pay-from account into the card.
     await reminder.getByRole('button', { name: 'Pay' }).click();
     const dialog = page.getByRole('dialog', { name: 'New transfer' });
