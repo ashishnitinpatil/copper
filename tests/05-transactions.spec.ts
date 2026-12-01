@@ -89,6 +89,23 @@ test.describe('Transactions', () => {
     await expect(page.getByRole('button', { name: 'Hide filters' })).toBeVisible();
   });
 
+  test('on a phone, Back closes an open list instead of leaving the page', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Filters' }).click();
+    await page.getByRole('button', { name: /^Category/ }).click();
+    await expect(page.getByPlaceholder('Search…')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByPlaceholder('Search…')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/transactions$/);
+
+    // A pick leaves no extra step behind: Back goes to the page before.
+    await page.getByRole('button', { name: /^Category/ }).click();
+    await page.getByRole('button', { name: /Transport/ }).last().click();
+    await expect(page).toHaveURL(/category=/);
+    await page.goBack();
+    await expect(page).not.toHaveURL(/\/transactions/);
+  });
+
   test('shows transactions grouped by date', async ({ page }) => {
     await expect(page.locator('main li').getByText('Food & Dining').first()).toBeVisible();
     await expect(page.locator('main li').getByText('Transport').first()).toBeVisible();

@@ -117,11 +117,41 @@ export function Combobox({
     return allOptions.filter((o) => o.label.toLowerCase().includes(q));
   }, [allOptions, query]);
 
+  // Phones: the open list is a step in the history, so Back closes it rather
+  // than leaving the page.
+  const inHistory = useRef(false);
+  useEffect(() => {
+    if (!open || !window.matchMedia(PHONE).matches) return;
+    // The router's own state rides along, so it sees the same page when Back pops this.
+    window.history.pushState({ ...window.history.state, copperMenu: true }, '');
+    inHistory.current = true;
+    const onPop = () => {
+      if (!inHistory.current) return;
+      inHistory.current = false;
+      setOpen(false);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [open]);
+  // Closed another way (a pick, a tap outside): take the step back off first,
+  // then act, so a pick that changes the address lands on the page's own entry.
+  const close = useCallback((after?: () => void) => {
+    setOpen(false);
+    if (!inHistory.current) return after?.();
+    inHistory.current = false;
+    const onPop = () => {
+      window.removeEventListener('popstate', onPop);
+      after?.();
+    };
+    window.addEventListener('popstate', onPop);
+    window.history.back();
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     const onPointer = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (!containerRef.current?.contains(t) && !menuRef.current?.contains(t)) setOpen(false);
+      if (!containerRef.current?.contains(t) && !menuRef.current?.contains(t)) close();
     };
     document.addEventListener('pointerdown', onPointer);
     return () => document.removeEventListener('pointerdown', onPointer);
@@ -164,14 +194,11 @@ export function Combobox({
     item?.scrollIntoView({ block: 'nearest' });
   }, [highlight, open]);
 
-  const choose = (v: string) => {
-    onChange(v);
-    setOpen(false);
-  };
+  const choose = (v: string) => close(() => onChange(v));
 
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
-      setOpen(false);
+      close();
       e.preventDefault();
     } else if (e.key === 'ArrowDown') {
       setHighlight((h) => Math.min(h + 1, filtered.length - 1));
@@ -199,7 +226,7 @@ export function Combobox({
           type="button"
           id={fieldId}
           disabled={disabled}
-          onClick={() => !disabled && setOpen((o) => !o)}
+          onClick={() => !disabled && (open ? close() : setOpen(true))}
           aria-label={ariaLabel}
           className={
             size === 'lg'
