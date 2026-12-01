@@ -123,6 +123,16 @@ export function Transactions() {
       ),
     [setSearchParams],
   );
+  // Phones: a pick from a list folds the filters away and goes back up, so the
+  // results are in view. Dates and search leave them open: a range takes two
+  // picks, and search is typed.
+  const pickFilter = (change: Partial<Filters>) => {
+    setFilters((f) => ({ ...f, ...change }));
+    if (showFilters) {
+      setShowFilters(false);
+      window.scrollTo({ top: 0 });
+    }
+  };
   const db = useDB();
   const accountsQuery = useQuery(useCallback((db) => listAccounts(db, false), []), { deps: ['accounts'] });
   const categoriesQuery = useQuery(useCallback((db) => listCategories(db, false), []), {
@@ -523,14 +533,14 @@ export function Transactions() {
             <Combobox
               label="Account"
               value={filters.accountId}
-              onChange={(v) => setFilters((f) => ({ ...f, accountId: v }))}
+              onChange={(v) => pickFilter({ accountId: v })}
               emptyOption={{ value: '', label: 'All' }}
               options={accountOptions(accountsQuery.data ?? [])}
             />
             <Combobox
               label="Category"
               value={filters.categoryId}
-              onChange={(v) => setFilters((f) => ({ ...f, categoryId: v }))}
+              onChange={(v) => pickFilter({ categoryId: v })}
               emptyOption={{ value: '', label: 'All' }}
               options={categoryPaths(categoriesQuery.data ?? []).map((c) => ({
                 value: c.id,
@@ -541,7 +551,7 @@ export function Transactions() {
             <Combobox
               label="Tag"
               value={filters.tagId}
-              onChange={(v) => setFilters((f) => ({ ...f, tagId: v }))}
+              onChange={(v) => pickFilter({ tagId: v })}
               emptyOption={{ value: '', label: 'All' }}
               options={(tagsQuery.data ?? []).map((t) => ({
                 value: t.id,
@@ -552,7 +562,7 @@ export function Transactions() {
             <Select
               label="Type"
               value={filters.kind}
-              onChange={(e) => setFilters((f) => ({ ...f, kind: e.target.value as '' | TransactionKind }))}
+              onChange={(e) => pickFilter({ kind: e.target.value as '' | TransactionKind })}
             >
               <option value="">All</option>
               <option value="expense">Expense</option>

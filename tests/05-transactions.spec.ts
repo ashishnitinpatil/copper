@@ -67,6 +67,28 @@ test.describe('Transactions', () => {
     await expect(page.locator('main li')).toHaveCount(2);
   });
 
+  test('filter lists are wide enough for their names; on a phone a pick folds the filters away', async ({ page }) => {
+    await page.getByRole('button', { name: /^Account/ }).click();
+    const box = await page.getByPlaceholder('Search…').locator('xpath=ancestor::div[contains(@class,"fixed") or @style][1]').boundingBox();
+    expect(box!.width).toBeGreaterThanOrEqual(288);
+    await page.keyboard.press('Escape');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Filters' }).click();
+    await page.getByRole('button', { name: /^Category/ }).click();
+    await page.getByRole('button', { name: /Transport/ }).last().click();
+    await expect(page.getByRole('button', { name: 'Filters (1 on)' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Category/ })).toBeHidden();
+    await expect(page.locator('main li', { hasText: 'Transport' }).first()).toBeVisible();
+    await expect(page.locator('main li', { hasText: 'Food & Dining' })).toHaveCount(0);
+    // Dates leave them open: a range takes two picks.
+    await page.getByRole('button', { name: 'Filters (1 on)' }).click();
+    const today = new Date();
+    const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    await pickDate(page.getByLabel('From'), iso);
+    await expect(page.getByRole('button', { name: 'Hide filters' })).toBeVisible();
+  });
+
   test('shows transactions grouped by date', async ({ page }) => {
     await expect(page.locator('main li').getByText('Food & Dining').first()).toBeVisible();
     await expect(page.locator('main li').getByText('Transport').first()).toBeVisible();

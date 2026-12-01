@@ -38,6 +38,13 @@ interface ComboboxProps {
   ariaLabel?: string;
 }
 
+// The list can be wider than a narrow field (a filter in a row of seven), so
+// names aren't cut short.
+const MIN_MENU_WIDTH = 288;
+// Phones: the field goes to the top of the screen first, so the list has room
+// above the keyboard.
+const PHONE = '(max-width: 767px)';
+
 const FIELD_BASE =
   'w-full rounded-lg border border-slate-700 bg-slate-900/60 px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-400/30 disabled:opacity-60';
 
@@ -81,15 +88,20 @@ export function Combobox({
     if (!btn) return;
     const r = btn.getBoundingClientRect();
     const gap = 4;
-    const vh = window.innerHeight;
+    // What's visible: on phones the keyboard covers the page without resizing it.
+    const vv = window.visualViewport;
+    const vh = vv ? vv.height + vv.offsetTop : window.innerHeight;
+    const vw = document.documentElement.clientWidth;
+    const width = Math.min(Math.max(r.width, MIN_MENU_WIDTH), vw - 16);
+    const left = Math.max(8, Math.min(r.left, vw - 8 - width));
     const spaceBelow = vh - r.bottom - gap - 8;
     const spaceAbove = r.top - gap - 8;
     // Prefer opening downward unless it's cramped and there's more room above.
     const openUp = spaceBelow < 220 && spaceAbove > spaceBelow;
     if (openUp) {
-      setPos({ left: r.left, width: r.width, bottom: vh - r.top + gap, maxHeight: spaceAbove });
+      setPos({ left, width, bottom: window.innerHeight - r.top + gap, maxHeight: spaceAbove });
     } else {
-      setPos({ left: r.left, width: r.width, top: r.bottom + gap, maxHeight: spaceBelow });
+      setPos({ left, width, top: r.bottom + gap, maxHeight: spaceBelow });
     }
   }, []);
 
@@ -121,13 +133,17 @@ export function Combobox({
       setPos(null);
       return;
     }
+    if (window.matchMedia(PHONE).matches) containerRef.current?.scrollIntoView({ block: 'start' });
     updatePosition();
     const onScroll = () => updatePosition();
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', onScroll);
+    // The keyboard opening or closing.
+    window.visualViewport?.addEventListener('resize', onScroll);
     return () => {
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onScroll);
+      window.visualViewport?.removeEventListener('resize', onScroll);
     };
   }, [open, updatePosition]);
 
