@@ -32,6 +32,8 @@ let openPromise: Promise<DB> | null = null;
  */
 export function requestLocalReset(): void {
   sessionStorage.setItem(RESET_FLAG, '1');
+  // With no book left here, the landing page shows again (see Legal's returning()).
+  localStorage.removeItem('copper-returning');
   window.location.reload();
 }
 

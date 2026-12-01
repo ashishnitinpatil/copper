@@ -39,6 +39,19 @@ test.describe('Landing', () => {
     await page.goBack();
     await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
   });
+  test('a device whose book is gone sees the landing page again, not the app', async ({ page }) => {
+    // Used here once, then its data was cleared: the reminder outlived the book.
+    await page.goto('/privacy');
+    await page.evaluate(() => localStorage.setItem('copper-returning', '1'));
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/welcome$/);
+    await page.goto('/');
+    await expect(page.getByRole('link', { name: 'I have a backup' })).toBeVisible();
+    // And it stays: no hop to the app a moment later.
+    await page.waitForTimeout(1000);
+    await expect(page).toHaveURL(/\/$/);
+  });
+
   test('questions are answered on the page, and the guides open without the book', async ({ page }) => {
     await page.goto('/');
     const faq = page.getByRole('region', { name: 'Questions people ask' });

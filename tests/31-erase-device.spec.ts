@@ -36,6 +36,10 @@ test('erase offers to stay signed in or to sign out for a fresh start', async ({
   await dialog.getByRole('button', { name: /Sign out and erase/ }).click();
   await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible({ timeout: 15000 });
   expect(await page.evaluate(() => localStorage.getItem('expense-tracker.auth.identities') ?? '')).not.toContain('me@');
+  // Nothing left here to go back to: the landing page shows again.
+  expect(await page.evaluate(() => localStorage.getItem('copper-returning'))).toBeNull();
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'I have a backup' })).toBeVisible();
 });
 
 test('cancel leaves everything as it was', async ({ page }) => {
