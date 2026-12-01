@@ -42,6 +42,7 @@ export function formatHumanDate(s: string): string {
   return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
+/** Today, Yesterday or Tomorrow; any other day by its date ("3 days ago" takes working out). */
 export function formatRelativeDate(s: string): string {
   const target = parseDateString(s);
   const today = new Date();
@@ -50,7 +51,5 @@ export function formatRelativeDate(s: string): string {
   if (diff === 0) return 'Today';
   if (diff === -1) return 'Yesterday';
   if (diff === 1) return 'Tomorrow';
-  if (diff > 1 && diff < 7) return `In ${diff} days`;
-  if (diff < -1 && diff > -7) return `${-diff} days ago`;
   return formatHumanDate(s);
 }
