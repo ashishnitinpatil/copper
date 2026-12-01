@@ -46,7 +46,7 @@ export default defineConfig({
       manifest: {
         name: 'Copper',
         short_name: 'Copper',
-        description: 'Copper is a local-first personal finance tracker you and your AI keep together, synced privately through your own Google Drive.',
+        description: 'Copper is a free, private expense tracker for you, or you and a partner, synced through your own Google Drive.',
         theme_color: '#1c1410',
         background_color: '#1c1410',
         display: 'standalone',
