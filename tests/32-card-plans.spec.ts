@@ -110,6 +110,18 @@ test.describe('Card instalment plans', () => {
     await expect(page).toHaveURL(/\/transactions\?account=card&from=2026-10-20&to=2026-10-20/);
     await expect(page.locator('main li', { hasText: 'Laptop' })).toContainText('Instalments · 1 of 12');
     await expect(page.locator('main li', { hasText: 'Groceries run' })).toHaveCount(0);
+
+    // Before December's statement, Upcoming expects the instalment it will bill;
+    // Edit opens the card's plans.
+    await page.clock.setFixedTime(new Date('2026-11-25T09:00:00'));
+    await page.goto('/transactions');
+    await waitForDB(page);
+    await page.getByText(/1 expected/).click();
+    const expected = page.locator('main li', { hasText: 'Mashreq instalments' });
+    await expect(expected).toContainText('Dec 18, 2026 · Cash');
+    await expect(expected).toContainText('−₹1,000.00');
+    await expected.getByRole('link', { name: 'Edit' }).click();
+    await expect(list).toContainText('Laptop');
   });
 
   test('a loan on the card: monthly interest goes on the card each statement, the fee once; settling ends it', async ({

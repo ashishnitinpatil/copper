@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { resetAndLoad, waitForDB, selectCombobox } from './helpers';
+import { resetAndLoad, waitForDB, selectCombobox, ENTRY_ROWS } from './helpers';
 
 const SAMPLE_CSV = fileURLToPath(new URL('./fixtures/monefy-sample.csv', import.meta.url));
 
@@ -15,7 +15,7 @@ async function undo(page: Page) {
   await page.keyboard.press('Control+z');
 }
 
-const rows = (page: Page, text: string) => page.locator('main li', { hasText: text });
+const rows = (page: Page, text: string) => page.locator(ENTRY_ROWS, { hasText: text });
 
 test.describe('Undo (Ctrl+Z)', () => {
   test.beforeEach(async ({ page }) => {

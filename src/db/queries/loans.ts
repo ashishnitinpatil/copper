@@ -1,7 +1,7 @@
 import type { DB } from '../wasm';
 import type { Account, Transaction } from '../types';
 import { uuid } from '../uuid';
-import { nowIso, toDateString } from '@/lib/dates';
+import { addDays, nowIso, toDateString } from '@/lib/dates';
 import { logCreate, logDelete, logUpdate, newBatchId, snapshotEntity } from '../changeLog';
 import { daysSincePayment, dueDatesBetween, splitPayment, type LoanTerms } from '@/features/loans/loanMath';
 
@@ -314,4 +314,14 @@ export async function updateLoanTerms(
     await db.exec('UPDATE accounts SET loan_payment_minor = ? WHERE id = ?', [terms.payment_minor, loanId]);
   }
   await logUpdate(db, 'account', loanId, before);
+}
+
+/** Each automatic loan's insurance, as a share of what's owed (from its last payment up to today). */
+export async function autopayInsurance(db: DB): Promise<Map<string, number>> {
+  // Tomorrow, so a payment recorded today counts.
+  const tomorrow = toDateString(addDays(new Date(), 1));
+  const shares = new Map<string, number>();
+  const loans = await db.execO<Account>("SELECT * FROM accounts WHERE type = 'loan' AND loan_autopay_from IS NOT NULL");
+  for (const a of loans) shares.set(a.id, await insuranceShare(db, a, tomorrow));
+  return shares;
 }

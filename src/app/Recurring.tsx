@@ -11,6 +11,7 @@ import { Modal } from '@/components/ui/Modal';
 import { AccountGlyph, accountOptions } from '@/components/accountOptions';
 import { useDB } from '@/db/DBProvider';
 import { useQuery } from '@/db/useQuery';
+import { useOpenFromLink } from './useOpenFromLink';
 import { listAccounts } from '@/db/queries/accounts';
 import { listCategories } from '@/db/queries/categories';
 import {
@@ -43,6 +44,7 @@ export function RecurringList() {
   });
 
   const rules = rulesState.data ?? [];
+  useOpenFromLink('edit', rulesState.data, setEditing);
   const accounts = accountsState.data ?? [];
   const categories = categoriesState.data ?? [];
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);

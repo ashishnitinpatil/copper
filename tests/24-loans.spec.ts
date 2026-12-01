@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { resetAndLoad, waitForDB, selectCombobox } from './helpers';
+import { resetAndLoad, waitForDB, selectCombobox, appSql, ENTRY_ROWS } from './helpers';
 
 // ₹100,000 at 12% a year over 12 months: ₹8,884.88 a month. Interest is by
 // the day: paid on 10 Nov, 26 days after the 15 Oct payment day, it's
@@ -30,6 +30,9 @@ async function createLoan(page: Page, opts: { autopay?: boolean } = {}) {
   await expect(loanCard(page)).toBeVisible();
 }
 
+const loanId = async (page: Page) =>
+  (await appSql(page, "SELECT id FROM accounts WHERE name = 'Car loan'"))[0][0] as string;
+
 const loanCard = (page: Page) => page.locator('div.rounded-xl', { hasText: 'Car loan' }).first();
 
 test.describe('Loans', () => {
@@ -57,7 +60,7 @@ test.describe('Loans', () => {
     // One entry for the whole payment; the interest isn't a row of its own.
     await page.goto('/transactions');
     await waitForDB(page);
-    const row = page.locator('main li', { hasText: 'Loan payment' });
+    const row = page.locator(ENTRY_ROWS, { hasText: 'Loan payment' });
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('Cash → Car loan · ₹8,030.09 principal · ₹854.79 interest');
     await expect(row).toContainText('₹8,884.88');
@@ -78,7 +81,7 @@ test.describe('Loans', () => {
     // Deleting it removes all of it.
     await row.click();
     await dialog.getByRole('button', { name: 'Delete' }).click();
-    await expect(page.locator('main li', { hasText: 'Loan payment' })).toHaveCount(0);
+    await expect(page.locator(ENTRY_ROWS, { hasText: 'Loan payment' })).toHaveCount(0);
     await page.goto('/accounts');
     await waitForDB(page);
     await expect(loanCard(page)).toContainText('Still owed₹100,000.00');
@@ -94,7 +97,7 @@ test.describe('Loans', () => {
     await page.clock.setFixedTime(new Date('2026-12-20T09:00:00'));
     await page.goto('/transactions');
     await waitForDB(page);
-    const rows = page.locator('main li', { hasText: 'Loan payment' });
+    const rows = page.locator(ENTRY_ROWS, { hasText: 'Loan payment' });
     await expect(rows).toHaveCount(2);
     // November's for its 31 days on ₹100,000; December's for 30 days on the ₹92,134.30 left.
     await expect(rows.first()).toContainText('₹7,976.16 principal · ₹908.72 interest');
@@ -129,7 +132,7 @@ test.describe('Loans', () => {
 
     await page.goto('/transactions');
     await waitForDB(page);
-    await expect(page.locator('main li', { hasText: 'Loan payment' })).toContainText(
+    await expect(page.locator(ENTRY_ROWS, { hasText: 'Loan payment' })).toContainText(
       '₹8,030.09 principal · ₹854.79 interest · ₹100.00 insurance',
     );
   });
@@ -149,6 +152,32 @@ test.describe('Loans', () => {
     await waitForDB(page);
     const row = page.locator('main div.flex.items-center.justify-between', { hasText: 'Car loan payment' }).last();
     await expect(row).toContainText('Nov 15, 2026−₹8,976.85');
+  });
+
+  test('Upcoming lists the next automatic payment, and Edit opens the loan', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-10T09:00:00'));
+    await resetAndLoad(page, '/accounts');
+    await createLoan(page, { autopay: true });
+
+    // Not an entry yet: it's added on the 15th. Nothing else has happened, so Upcoming is open.
+    await page.goto('/transactions');
+    await waitForDB(page);
+    await expect(page.getByText('1 expected')).toBeVisible();
+    const row = page.locator('main li', { hasText: 'Car loan payment' });
+    await expect(row).toContainText('Nov 15, 2026 · Cash');
+    await expect(row).toContainText('−₹8,884.88');
+
+    // Filtered to the loan, or to the account it's paid from, it's still there.
+    await page.goto(`/transactions?account=${await loanId(page)}`);
+    await expect(row).toBeVisible();
+    // A category filter is about entries; an expected payment has none to match.
+    await page.goto('/transactions?type=income');
+    await expect(row).toHaveCount(0);
+
+    await page.goto('/transactions');
+    await row.getByRole('link', { name: 'Edit' }).click();
+    await expect(page).toHaveURL(/\/accounts$/);
+    await expect(page.getByRole('dialog').getByLabel('Name')).toHaveValue('Car loan');
   });
 
   test('paying off early clears what is owed, with its fee', async ({ page }) => {
@@ -212,6 +241,6 @@ test.describe('Loans', () => {
     await page.getByRole('button', { name: 'Transfer', exact: true }).click();
     await expect(page.locator('main li').getByText('Cash → Dad')).toBeVisible();
     await expect(page.locator('main li').getByText('Transfer', { exact: true })).toHaveCount(1);
-    await expect(page.locator('main li', { hasText: 'Loan payment' })).toHaveCount(0);
+    await expect(page.locator(ENTRY_ROWS, { hasText: 'Loan payment' })).toHaveCount(0);
   });
 });

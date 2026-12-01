@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { resetAndLoad, waitForDB, selectCombobox, pickDate } from './helpers';
+import { resetAndLoad, waitForDB, selectCombobox, pickDate, ENTRY_ROWS } from './helpers';
 
 // Creates a recurring entry from Transactions › Recurring. The category/account pickers
 // are custom Comboboxes; the search input is portalled to <body>, so selectCombobox
@@ -40,10 +40,28 @@ test.describe('Recurring rules', () => {
     await page.waitForTimeout(500);
 
     // The rule starts today, so exactly one occurrence (today) is materialized.
-    const row = page.locator('main li', { hasText: 'Groceries' }).first();
+    const row = page.locator(ENTRY_ROWS, { hasText: 'Groceries' }).first();
     await expect(row).toBeVisible();
     await expect(row.getByText('₹500.00')).toBeVisible();
   });
+});
+
+test('Upcoming lists a rule’s next entries, and Edit opens the rule', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-08-31T09:00:00'));
+  await resetAndLoad(page, '/transactions?view=recurring');
+  await waitForDB(page);
+  await createRule(page, { category: 'Groceries', amount: '500' });
+
+  // Today's is an entry already; the next, on Sep 30, is expected.
+  await page.getByRole('tab', { name: 'All transactions' }).click();
+  await page.getByText('1 expected').click();
+  const row = page.locator('main li', { hasText: 'Sep 30, 2026' });
+  await expect(row).toContainText('Groceries');
+  await expect(row).toContainText('−₹500.00');
+
+  await row.getByRole('link', { name: 'Edit' }).click();
+  await expect(page.getByRole('heading', { name: 'Edit recurring entry' })).toBeVisible();
+  await expect(page).toHaveURL(/view=recurring$/);
 });
 
 test.describe('Recurring rules over time', () => {
@@ -54,7 +72,7 @@ test.describe('Recurring rules over time', () => {
     await waitForDB(page);
     await createRule(page, { category: 'Groceries', amount: '500' });
 
-    const entries = page.locator('main li', { hasText: 'Groceries' });
+    const entries = page.locator(ENTRY_ROWS, { hasText: 'Groceries' });
     const openAll = async (date: string) => {
       await page.clock.setFixedTime(new Date(`${date}T09:00:00`));
       await page.reload();
@@ -96,6 +114,6 @@ test.describe('Recurring rules over time', () => {
 
     await page.getByRole('tab', { name: 'All transactions' }).click();
     await expect(page.locator('main').getByRole('heading', { name: 'Aug 1, 2026', exact: true })).toBeVisible();
-    await expect(page.locator('main li', { hasText: 'Groceries' })).toHaveCount(2);
+    await expect(page.locator(ENTRY_ROWS, { hasText: 'Groceries' })).toHaveCount(2);
   });
 });

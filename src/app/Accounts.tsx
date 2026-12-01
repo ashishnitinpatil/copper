@@ -12,6 +12,7 @@ import { Input, Select } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { useDB } from '@/db/DBProvider';
 import { useQuery } from '@/db/useQuery';
+import { useOpenFromLink } from './useOpenFromLink';
 import {
   archiveAccount,
   createAccount,
@@ -119,6 +120,8 @@ export function Accounts() {
   const planTotals = useCardPlanTotals().data ?? new Map<string, { count: number; left: number }>();
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
+  useOpenFromLink('edit', accountsQuery.data, setEditing);
+  useOpenFromLink('plans', accountsQuery.data, setPlansOf);
   const archived = accounts.filter((a) => a.archived_at);
   const unarchived = useMemo(() => accounts.filter((a) => !a.archived_at), [accounts]);
   const anyNotCounted = unarchived.some((a) => a.include_in_total === 0);

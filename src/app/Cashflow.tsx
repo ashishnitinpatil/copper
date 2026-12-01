@@ -7,11 +7,9 @@ import { ConvertedMark } from '@/components/ConvertedMark';
 import { useQuery } from '@/db/useQuery';
 import { listAccounts, getAccountBalances, type AccountBalance } from '@/db/queries/accounts';
 import { listRecurringRules } from '@/db/queries/recurring';
-import type { RecurringTemplate } from '@/db/queries/recurring';
-import { upcomingOccurrences } from '@/features/recurring/frequencies';
-import { getCreditCardStatements, getNextDueDate, type StatementInfo } from '@/features/creditCards/statementEngine';
+import { getCreditCardStatements, type StatementInfo } from '@/features/creditCards/statementEngine';
+import { expectedPayments, type ExpectedPayment } from '@/features/cashflow/expected';
 import { listCardPlans, type CardPlanInfo } from '@/db/queries/cardPlans';
-import { planSchedule } from '@/features/creditCards/plans';
 import type { Account, RecurringRule } from '@/db/types';
 import { formatMoney } from '@/lib/money';
 import { convert } from '@/lib/fx';
@@ -34,8 +32,7 @@ import {
   type Scope,
 } from '@/features/cashflow/trends';
 import { BalanceTrendChart } from '@/components/charts/BalanceTrendChart';
-import { insuranceShare, loanTerms } from '@/db/queries/loans';
-import { daysSincePayment, dueDatesBetween, splitPayment } from '@/features/loans/loanMath';
+import { autopayInsurance } from '@/db/queries/loans';
 import { CashflowTrendChart } from '@/components/charts/CashflowTrendChart';
 import { ForecastCalendar } from './ForecastCalendar';
 import { useCardBills } from './CardBills';
@@ -115,15 +112,7 @@ export function Cashflow() {
 
   // Each automatic loan's insurance, as a share of what's owed (from its last payment).
   const insuranceState = useQuery<Map<string, number>>(
-    useCallback(async (d) => {
-      // Tomorrow, so a payment recorded today counts.
-      const tomorrow = toDateString(addDays(new Date(), 1));
-      const shares = new Map<string, number>();
-      for (const a of await listAccounts(d)) {
-        if (a.type === 'loan' && a.loan_autopay_from) shares.set(a.id, await insuranceShare(d, a, tomorrow));
-      }
-      return shares;
-    }, []),
+    useCallback((d) => autopayInsurance(d), []),
     { deps: ['accounts', 'transactions'] },
   );
 
@@ -172,39 +161,31 @@ export function Cashflow() {
     const events: { date: string; label: string; amount: number; cardId?: string }[] = [];
 
     const endDate = addDays(today, horizon);
-    if (rruleLib) {
-      for (const rule of rules) {
-        let tpl: RecurringTemplate;
-        try {
-          tpl = JSON.parse(rule.template_json);
-        } catch {
-          continue;
-        }
-        const acct = nonCreditAccounts.find((a) => a.id === tpl.account_id);
-        if (!acct) continue;
-
-        let occurrences: string[];
-        try {
-          // Occurrences strictly after today (past ones are already materialized
-          // into the balance) up to the horizon.
-          occurrences = upcomingOccurrences(rruleLib, rule.rrule, todayStr, toDateString(endDate));
-        } catch {
-          continue;
-        }
-
-        const signed = tpl.kind === 'expense' ? -Math.abs(tpl.amount_minor) : Math.abs(tpl.amount_minor);
-        const amount = convert(signed, acct.currency, defaultCurrency, defaultCurrency, fxRates);
-        for (const occ of occurrences) {
-          events.push({
-            date: occ,
-            label: tpl.note || `${tpl.kind === 'expense' ? '−' : '+'} Recurring`,
-            amount,
-          });
-        }
-      }
-    }
-
     const endDateStr = toDateString(endDate);
+    const counted = (id: string | null) => nonCreditAccounts.some((a) => a.id === id);
+    const expected = expectedPayments({
+      accounts,
+      balances: balanceMap,
+      rules,
+      rrule: rruleLib,
+      statements: ccStatements,
+      plans: plansState.data ?? [],
+      insurance: insuranceState.data ?? new Map(),
+      today: todayStr,
+      to: endDateStr,
+      horizon,
+    });
+    const push = (e: ExpectedPayment, amount: number) =>
+      events.push({
+        date: e.date,
+        label: e.label,
+        amount: convert(amount, e.currency, defaultCurrency, defaultCurrency, fxRates),
+        cardId: e.source.kind === 'card-bill' ? e.source.cardId : undefined,
+      });
+
+    // Repeating entries into or out of the accounts counted here.
+    for (const e of expected) if (e.source.kind === 'recurring' && counted(e.accountId)) push(e, e.amount);
+
     for (const t of futureTxns) {
       if (t.occurred_on <= todayStr || t.occurred_on > endDateStr) continue;
       const acct = nonCreditAccounts.find((a) => a.id === t.account_id);
@@ -217,69 +198,17 @@ export function Cashflow() {
       });
     }
 
-    for (const stmt of ccStatements) {
-      if (!stmt.account.pay_from_account_id) continue;
-      const payAcct = nonCreditAccounts.find((a) => a.id === stmt.account.pay_from_account_id);
-      if (!payAcct) continue;
-      if (stmt.daysUntilDue >= 0 && stmt.daysUntilDue <= horizon) {
-        events.push({
-          date: stmt.dueDate,
-          label: `${stmt.account.name} payment due`,
-          amount: -convert(stmt.statementBalance, stmt.account.currency, defaultCurrency, defaultCurrency, fxRates),
-          cardId: stmt.account.id,
-        });
-      }
-    }
-
-    // Instalment plans bill a share every statement: the bill above has the
-    // next one in it; each later statement's share is due on its own due date.
-    const instalments = new Map<string, { date: string; card: Account; amount: number }>();
-    for (const plan of plansState.data ?? []) {
-      const card = accounts.find((a) => a.id === plan.card_id);
-      if (!card || card.archived_at || !card.pay_from_account_id) continue;
-      if (!nonCreditAccounts.some((a) => a.id === card.pay_from_account_id)) continue;
-      const shown = ccStatements.find((s) => s.account.id === card.id)?.cycleEnd ?? todayStr;
-      for (const i of planSchedule(plan, plan.statement_day)) {
-        if (i.statement <= shown) continue;
-        const due = getNextDueDate(i.statement, card.due_day ?? plan.statement_day);
-        if (due <= todayStr || due > endDateStr) continue;
-        const key = `${card.id}:${due}`;
-        const cur = instalments.get(key) ?? { date: due, card, amount: 0 };
-        cur.amount += i.principal + i.interest + i.fee;
-        instalments.set(key, cur);
-      }
-    }
-    for (const { date, card, amount } of instalments.values()) {
-      events.push({
-        date,
-        label: `${card.name} instalments`,
-        amount: -convert(amount, card.currency, defaultCurrency, defaultCurrency, fxRates),
-      });
+    // Card bills and later instalments, paid from a counted account.
+    for (const e of expected) {
+      if ((e.source.kind === 'card-bill' || e.source.kind === 'instalments') && counted(e.accountId)) push(e, e.amount);
     }
 
     // Loans paid automatically: the payment leaves its account; if the loan
     // itself is counted, what's owed drops by the principal part.
-    for (const loan of accounts) {
-      if (loan.type !== 'loan' || loan.archived_at || !loan.loan_autopay_from || !loan.due_day) continue;
-      const payAcct = nonCreditAccounts.find((a) => a.id === loan.pay_from_account_id);
-      const loanCounted = nonCreditAccounts.some((a) => a.id === loan.id);
-      const terms = loanTerms(loan);
-      if (terms.payment <= 0) continue;
-      let owed = Math.max(0, -(balanceMap.get(loan.id) ?? loan.opening_balance_minor));
-      for (const date of dueDatesBetween(todayStr, endDateStr, loan.due_day)) {
-        if (owed <= 0) break;
-        const split = splitPayment(owed, terms, daysSincePayment(date, loan.due_day));
-        const insurance = Math.round(owed * (insuranceState.data?.get(loan.id) ?? 0));
-        owed -= split.principal;
-        const out = payAcct ? -(split.principal + split.interest + insurance) : 0;
-        const amount = out + (loanCounted ? split.principal : 0);
-        if (amount === 0) continue;
-        events.push({
-          date,
-          label: `${loan.name} payment`,
-          amount: convert(amount, loan.currency, defaultCurrency, defaultCurrency, fxRates),
-        });
-      }
+    for (const e of expected) {
+      if (e.source.kind !== 'loan') continue;
+      const amount = (counted(e.accountId) ? e.amount : 0) + (counted(e.source.loanId) ? e.principal! : 0);
+      if (amount !== 0) push(e, amount);
     }
 
     events.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));

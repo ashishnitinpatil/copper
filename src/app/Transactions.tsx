@@ -49,6 +49,7 @@ import { addDays, formatRelativeDate, toDateString } from '@/lib/dates';
 import { Glyph } from '@/components/ui/Glyph';
 import { TransferAmount, isLoanPayment, paymentSplit, transferRoute } from '@/components/transfer';
 import { LoanPaymentModal } from './LoanPaymentModal';
+import { ExpectedList, expectedFor, useExpectedPayments } from './ExpectedList';
 
 function useDebouncedValue<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -303,7 +304,15 @@ export function Transactions() {
   const pastRows = pastQuery.data ?? [];
   const hasMore = pastRows.length > pageLimit;
   const loaded = pastQuery.data !== null && upcomingQuery.data !== null;
-  const nothing = loaded && pastRows.length === 0 && upcomingQuery.data!.length === 0;
+  // What Copper expects but isn't an entry yet (EMIs, card bills, repeating
+  // entries): shown unfiltered or for one account, where it's clear what they are.
+  const allExpected = useExpectedPayments();
+  const expected = useMemo(() => {
+    if (filters.categoryId || filters.tagId || filters.kind || filters.dateFrom || filters.dateTo || debouncedSearch.trim())
+      return [];
+    return (allExpected ?? []).filter((e) => !filters.accountId || expectedFor(e, filters.accountId));
+  }, [allExpected, filters, debouncedSearch]);
+  const nothing = loaded && pastRows.length === 0 && upcomingQuery.data!.length === 0 && expected.length === 0;
 
   const past = useMemo(() => groupByDate(pastRows.slice(0, pageLimit)), [pastRows, pageLimit]);
   const selectedKinds = useMemo(
@@ -687,7 +696,7 @@ export function Transactions() {
         </p>
       )}
 
-      {upcoming.length > 0 && (
+      {(upcoming.length > 0 || expected.length > 0) && (
         // Scheduled entries (e.g. future loan EMIs) stay folded so the list opens
         // on what actually happened. Open by default when nothing else matches.
         <details
@@ -698,7 +707,10 @@ export function Transactions() {
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
             <span className="text-sm font-medium text-slate-200">Upcoming</span>
             <span className="text-xs text-slate-500">
-              {upcomingCount} scheduled · next {formatRelativeDate(upcoming[0][0])}{' '}
+              {[upcomingCount > 0 && `${upcomingCount} scheduled`, expected.length > 0 && `${expected.length} expected`]
+                .filter(Boolean)
+                .join(' · ')}{' '}
+              · next {formatRelativeDate([upcoming[0]?.[0], expected[0]?.date].filter(Boolean).sort()[0]!)}{' '}
               <span className="font-medium text-brand-400 group-open:hidden">Show</span>
               <span className="hidden font-medium text-brand-400 group-open:inline">Hide</span>
             </span>
@@ -713,6 +725,15 @@ export function Transactions() {
               >
                 Select all {upcomingCount} upcoming
               </button>
+            )}
+            {expected.length > 0 && (
+              <div>
+                <div className="mb-2 flex items-baseline justify-between gap-3">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Expected</h3>
+                  <span className="text-xs text-slate-500">Next 30 days · added on their dates, or when paid</span>
+                </div>
+                <ExpectedList items={expected} />
+              </div>
             )}
             {upcoming.map(renderDay)}
           </div>

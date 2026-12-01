@@ -126,3 +126,6 @@ export async function reloadAfterWrites(page: Page, path?: string) {
   else await page.reload();
   await page.waitForFunction(() => !!(window as { __copperDb?: unknown }).__copperDb);
 }
+
+/** The list's entries, not the payments Upcoming expects (which aren't entries yet). */
+export const ENTRY_ROWS = 'main li:not([aria-label="Expected payments"] > li)';
