@@ -163,8 +163,8 @@ test.describe('Loans', () => {
     await page.goto('/transactions');
     await waitForDB(page);
     await expect(page.getByText('1 expected')).toBeVisible();
-    const row = page.locator('main li', { hasText: 'Car loan payment' });
-    await expect(row).toContainText('Nov 15, 2026 · Cash');
+    const row = page.locator('main li', { hasText: 'Car loan' }).filter({ hasText: 'Loan payment' });
+    await expect(row).toContainText('Loan payment · Nov 15, 2026 · Cash');
     await expect(row).toContainText('−₹8,884.88');
 
     // Filtered to the loan, or to the account it's paid from, it's still there.

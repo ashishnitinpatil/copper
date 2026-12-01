@@ -117,8 +117,8 @@ test.describe('Card instalment plans', () => {
     await page.goto('/transactions');
     await waitForDB(page);
     await page.getByText(/1 expected/).click();
-    const expected = page.locator('main li', { hasText: 'Mashreq instalments' });
-    await expect(expected).toContainText('Dec 18, 2026 · Cash');
+    const expected = page.getByRole('list', { name: 'Expected payments' }).getByRole('listitem', { hasText: 'Mashreq' });
+    await expect(expected).toContainText('Instalments · Dec 18, 2026 · Cash');
     await expect(expected).toContainText('−₹1,000.00');
     await expected.getByRole('link', { name: 'Edit' }).click();
     await expect(list).toContainText('Laptop');

@@ -95,12 +95,16 @@ export function ExpectedList({ items }: { items: ExpectedPayment[] }) {
       <ul aria-label="Expected payments" className="divide-y divide-slate-800">
         {items.map((e, i) => {
           const cat = e.categoryId ? categories.find((c) => c.id === e.categoryId) : undefined;
-          const title = e.source.kind === 'recurring' ? e.note || cat?.name || 'Repeating entry' : e.label;
-          const from = accountName(e.accountId);
           // A card bill or loan payment shows its card's or loan's icon.
           const s = e.source;
           const ownerId = s.kind === 'loan' ? s.loanId : s.kind === 'recurring' ? null : s.cardId;
           const owner = accounts.find((a) => a.id === ownerId);
+          // The card's or loan's name leads, so it fits on a phone; what's due goes below.
+          const title = e.source.kind === 'recurring' ? e.note || cat?.name || 'Repeating entry' : (owner?.name ?? e.label);
+          const what = { recurring: null, 'card-bill': 'Card bill', instalments: 'Instalments', loan: 'Loan payment' }[
+            e.source.kind
+          ];
+          const from = accountName(e.accountId);
           return (
             <li key={`${e.date}-${i}`} className="flex items-center justify-between gap-3 px-4 py-3">
               <div className="flex min-w-0 items-center gap-3">
@@ -116,6 +120,7 @@ export function ExpectedList({ items }: { items: ExpectedPayment[] }) {
                 <div className="min-w-0">
                   <p className="truncate text-sm text-slate-200">{title}</p>
                   <p className="truncate text-xs text-slate-500">
+                    {what && `${what} · `}
                     {formatRelativeDate(e.date)}
                     {from && ` · ${from}`}
                   </p>
