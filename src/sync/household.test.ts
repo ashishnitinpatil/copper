@@ -227,6 +227,7 @@ function makeDevice(siteHex: string, account = 'a'): Device {
           const own = sql.includes('crsql_site_id()');
           return [{ n: [...d.cells.values()].filter((c) => c.db_version > since && (!own || c.site_id === d.siteB64)).length }];
         }
+        if (sql.includes('sqlite_master')) return [{ name: 'cells__crsql_clock' }];
         if (sql.includes('pragma_table_info')) {
           return (SCHEMA[String(params?.[0])] ?? []).map((name) => ({ name }));
         }

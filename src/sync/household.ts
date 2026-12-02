@@ -185,10 +185,26 @@ async function trustedCopy(db: DB, bookId: string, siteHex: string): Promise<Tru
     }
   }
   if (Date.now() - copy.checkedAt < FULL_CHECK_EVERY_MS) return { cells, checkedAt: copy.checkedAt };
-  const rows = await db.execO<{ n: number }>('SELECT count(*) AS n FROM crsql_changes');
   const here = overlayBook(cells, await exportChangesSince(db, Number(synced)));
-  if (here.length !== Number(rows[0]?.n ?? -1)) return null;
+  if (here.length !== (await countCells(db))) return null;
   return { cells, checkedAt: Date.now() };
+}
+
+/**
+ * How many cells this device holds: one clock row each, counted straight from
+ * cr-sqlite's clock tables. Counting crsql_changes gives the same number but
+ * builds every row to count it — on a big book that took 5 s on a desktop and
+ * minutes on a phone, silently, before a sync after a week away even started
+ * downloading. This takes a tenth of a second.
+ */
+async function countCells(db: DB): Promise<number> {
+  const tables = await db.execO<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%\\_\\_crsql\\_clock' ESCAPE '\\'",
+  );
+  if (tables.length === 0) return 0;
+  const sum = tables.map(({ name }) => `(SELECT count(*) FROM "${name}")`).join(' + ');
+  const rows = await db.execO<{ n: number }>(`SELECT ${sum} AS n`);
+  return Number(rows[0]?.n ?? -1);
 }
 
 // Start a new book generation — on creating the book, or overwriting it.
@@ -390,6 +406,7 @@ export async function syncNow(
 
     let needsUpload = localChanged;
     let mergedDbv = 0;
+    onProgress?.({ stage: 'prepare', done: 0, total: 0 });
     const known = await getCopy();
     // The book an upload builds on, plus what changed here since `baseSince`.
     // Without a copy, the upload reads the whole local database instead.

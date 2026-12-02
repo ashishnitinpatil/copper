@@ -21,6 +21,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { PwaPrompts } from '@/pwa/PwaPrompts';
 import { SyncSetupScreen } from '@/sync/SyncSetupScreen';
+import { CatchUpNotice } from '@/sync/CatchUpNotice';
 import { CustomThemeKeeper } from './CustomThemeKeeper';
 import { SyncPausedBanner } from '@/sync/SyncPausedBanner';
 import { ActivityBar, SyncChip } from '@/components/ActivityBar';
@@ -143,6 +144,7 @@ export function AppShell() {
           sidebar layout at lg has no bottom bar, so reset to the normal inset. */}
       <main className="flex-1 p-4 pb-24 lg:p-8 lg:pb-8">
         <SyncPausedBanner />
+        <CatchUpNotice />
         <SyncSetupScreen />
         <CustomThemeKeeper />
         <Outlet />
