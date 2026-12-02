@@ -91,13 +91,14 @@ export function expectedPayments(input: ExpectedInput): ExpectedPayment[] {
     }
   }
 
+  // A card with no account to pay it from still has a bill: listed with none.
   for (const stmt of statements) {
-    if (!live(stmt.account.pay_from_account_id)) continue;
+    if (!live(stmt.account.id)) continue;
     if (stmt.daysUntilDue < 0 || stmt.daysUntilDue > horizon) continue;
     out.push({
       date: stmt.dueDate,
       label: `${stmt.account.name} payment due`,
-      accountId: stmt.account.pay_from_account_id,
+      accountId: live(stmt.account.pay_from_account_id)?.id ?? null,
       currency: stmt.account.currency,
       amount: -stmt.statementBalance,
       source: { kind: 'card-bill', cardId: stmt.account.id },
@@ -109,7 +110,7 @@ export function expectedPayments(input: ExpectedInput): ExpectedPayment[] {
   const instalments = new Map<string, ExpectedPayment>();
   for (const plan of plans) {
     const card = live(plan.card_id);
-    if (!card || !live(card.pay_from_account_id)) continue;
+    if (!card) continue;
     const shown = statements.find((s) => s.account.id === card.id)?.cycleEnd ?? today;
     for (const i of planSchedule(plan, plan.statement_day)) {
       if (i.statement <= shown) continue;
@@ -119,7 +120,7 @@ export function expectedPayments(input: ExpectedInput): ExpectedPayment[] {
       const cur = instalments.get(key) ?? {
         date: due,
         label: `${card.name} instalments`,
-        accountId: card.pay_from_account_id,
+        accountId: live(card.pay_from_account_id)?.id ?? null,
         currency: card.currency,
         amount: 0,
         source: { kind: 'instalments', cardId: card.id } as const,

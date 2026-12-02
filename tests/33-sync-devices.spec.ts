@@ -102,3 +102,22 @@ test('a device away for days catches up with its partner, and sends what it adde
   expect((await appSql(page, count))[0][0]).toBe((await appSql(b2, count))[0][0]);
   await ctxB.close();
 });
+
+// The weekly check of a device's copy of the book counts its cells from
+// cr-sqlite's clock tables (fast) rather than crsql_changes (slow): the two
+// must agree, or every device back after a week falls back to the slow read.
+test('cells counted from the clock tables match crsql_changes', async ({ page }) => {
+  await resetAndLoad(page, '/dashboard');
+  await addEntry(page, 'e1', 'From A, kept', '2026-11-18');
+  await addEntry(page, 'e2', 'From A, edited', '2026-11-18');
+  await addEntry(page, 'e3', 'From A, deleted', '2026-11-18');
+  await appSql(page, "UPDATE transactions SET note = 'From A, edited twice', amount_minor = -1 WHERE id = 'e2'");
+  await appSql(page, "DELETE FROM transactions WHERE id = 'e3'");
+  const clocks = (await appSql(page, "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%\\_\\_crsql\\_clock' ESCAPE '\\'")).map(
+    ([n]) => n as string,
+  );
+  expect(clocks.length).toBeGreaterThan(5);
+  const [[fromClocks]] = await appSql(page, `SELECT ${clocks.map((t) => `(SELECT count(*) FROM "${t}")`).join(' + ')}`);
+  const [[fromChanges]] = await appSql(page, 'SELECT count(*) FROM crsql_changes');
+  expect(fromClocks).toBe(fromChanges);
+});

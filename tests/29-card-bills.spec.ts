@@ -70,6 +70,33 @@ test.describe('Card bills', () => {
     await expect(page.getByText('Add its statement day to be reminded of unpaid bills')).toBeVisible();
   });
 
+  test('a card with no account to pay it from still shows its bill in Upcoming, but not in the forecast', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-12T09:00:00'));
+    await resetAndLoad(page, '/dashboard');
+    await appSql(
+      page,
+      `INSERT INTO accounts (id, name, type, currency, opening_balance_minor, statement_day, due_day, starts_on, created_at)
+       VALUES ('card', 'Regalia', 'credit_card', 'INR', 0, 3, 18, '2026-01-01', '2026-01-01')`,
+    );
+    await appSql(
+      page,
+      "INSERT INTO transactions (id, account_id, amount_minor, kind, occurred_on, created_at) VALUES ('t1', 'card', -250000, 'expense', '2026-10-20', '2026-10-20')",
+    );
+    await reloadAfterWrites(page, '/transactions');
+    await waitForDB(page);
+    await page.getByText('1 expected').click();
+    const row = page.getByRole('list', { name: 'Expected payments' }).getByRole('listitem');
+    await expect(row).toContainText('Regalia');
+    // No account to name: just what's due, and when.
+    await expect(row).toContainText(/Card bill · Nov 18, 2026−₹2,500\.00/);
+
+    // The forecast covers money leaving counted accounts, and this has none yet.
+    await page.goto('/cashflow');
+    await waitForDB(page);
+    await expect(page.getByText('Forecast for the next 30 days')).toBeVisible();
+    await expect(page.locator('main').getByText('Regalia payment due')).toHaveCount(0);
+  });
+
   test('past the due date it shows as overdue, on the Dashboard and the card', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-11-20T09:00:00'));
     await resetAndLoad(page, '/dashboard');

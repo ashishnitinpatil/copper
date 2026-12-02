@@ -1,16 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageShell } from './PageShell';
 import { Card, EmptyState, LoadingRows } from '@/components/ui/Card';
 import { InfoHint } from '@/components/ui/InfoHint';
 import { ConvertedMark } from '@/components/ConvertedMark';
 import { useQuery } from '@/db/useQuery';
-import { listAccounts, getAccountBalances, type AccountBalance } from '@/db/queries/accounts';
-import { listRecurringRules } from '@/db/queries/recurring';
-import { getCreditCardStatements, type StatementInfo } from '@/features/creditCards/statementEngine';
-import { expectedPayments, type ExpectedPayment } from '@/features/cashflow/expected';
-import { listCardPlans, type CardPlanInfo } from '@/db/queries/cardPlans';
-import type { Account, RecurringRule } from '@/db/types';
+import type { ExpectedPayment } from '@/features/cashflow/expected';
+import { useExpected } from '@/features/cashflow/useExpected';
+import type { Account } from '@/db/types';
 import { formatMoney } from '@/lib/money';
 import { convert } from '@/lib/fx';
 import { toDateString, addDays, formatHumanDate, formatRelativeDate } from '@/lib/dates';
@@ -32,7 +29,6 @@ import {
   type Scope,
 } from '@/features/cashflow/trends';
 import { BalanceTrendChart } from '@/components/charts/BalanceTrendChart';
-import { autopayInsurance } from '@/db/queries/loans';
 import { CashflowTrendChart } from '@/components/charts/CashflowTrendChart';
 import { ForecastCalendar } from './ForecastCalendar';
 import { useCardBills } from './CardBills';
@@ -61,35 +57,6 @@ export function Cashflow() {
   };
   const unpaidBills = (useCardBills().data ?? []).filter((b) => !b.paid);
   const { defaultCurrency, fxRates } = useAppSettings();
-  // rrule is loaded lazily so the forecast enumerates future occurrences with
-  // the exact same engine that materializes them — no calendar drift.
-  const [rruleLib, setRruleLib] = useState<typeof import('rrule') | null>(null);
-  useEffect(() => {
-    let active = true;
-    import('rrule').then((m) => {
-      if (active) setRruleLib(m);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const accountsState = useQuery<Account[]>(
-    useCallback((d) => listAccounts(d), []),
-    { deps: ['accounts'] },
-  );
-  const balancesState = useQuery<AccountBalance[]>(
-    useCallback((d) => getAccountBalances(d), []),
-    { deps: ['accounts', 'transactions'] },
-  );
-  const recurringState = useQuery<RecurringRule[]>(
-    useCallback((d) => listRecurringRules(d), []),
-    { deps: ['recurring_rules'] },
-  );
-  const ccState = useQuery<StatementInfo[]>(
-    useCallback((d) => getCreditCardStatements(d), []),
-    { deps: ['accounts', 'transactions', 'card_plans'] },
-  );
   const deltasState = useQuery<DeltaRow[]>(
     useCallback((d) => getMonthlyDeltas(d), []),
     { deps: ['accounts', 'transactions'] },
@@ -105,24 +72,15 @@ export function Cashflow() {
     { deps: ['accounts', 'transactions'] },
   );
 
-  const plansState = useQuery<CardPlanInfo[]>(
-    useCallback((d) => listCardPlans(d), []),
-    { deps: ['card_plans', 'transactions', 'accounts'] },
-  );
 
-  // Each automatic loan's insurance, as a share of what's owed (from its last payment).
-  const insuranceState = useQuery<Map<string, number>>(
-    useCallback((d) => autopayInsurance(d), []),
-    { deps: ['accounts', 'transactions'] },
-  );
 
   const [trendWindow, setTrendWindow] = useState<TrendWindow>(3);
   const [scope, setScope] = useState<Scope>('all');
 
-  const accounts = accountsState.data ?? [];
-  const balances = balancesState.data ?? [];
-  const rules = recurringState.data ?? [];
-  const ccStatements = ccState.data ?? [];
+  // Over the widest horizon; the forecast trims it to the one selected.
+  const expectedState = useExpected(90);
+  const accounts = expectedState.accounts ?? [];
+  const ccStatements = expectedState.statements ?? [];
   const futureTxns = futureTxnState.data ?? [];
   const pastDue = ccStatements.filter((s) => s.isPastDue).length;
   const nextDue = ccStatements
@@ -142,11 +100,7 @@ export function Cashflow() {
     [accounts],
   );
 
-  const balanceMap = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const b of balances) m.set(b.account_id, b.balance_minor);
-    return m;
-  }, [balances]);
+  const balanceMap = useMemo(() => expectedState.balances ?? new Map<string, number>(), [expectedState.balances]);
 
   const forecast = useMemo(() => {
     if (nonCreditAccounts.length === 0) return [];
@@ -168,18 +122,7 @@ export function Cashflow() {
     const endDate = addDays(today, horizon);
     const endDateStr = toDateString(endDate);
     const counted = (id: string | null) => nonCreditAccounts.some((a) => a.id === id);
-    const expected = expectedPayments({
-      accounts,
-      balances: balanceMap,
-      rules,
-      rrule: rruleLib,
-      statements: ccStatements,
-      plans: plansState.data ?? [],
-      insurance: insuranceState.data ?? new Map(),
-      today: todayStr,
-      to: endDateStr,
-      horizon,
-    });
+    const expected = (expectedState.items ?? []).filter((e) => e.date <= endDateStr);
     const push = (e: ExpectedPayment, amount: number) =>
       events.push({
         date: e.date,
@@ -230,7 +173,7 @@ export function Cashflow() {
     }
 
     return entries;
-  }, [accounts, nonCreditAccounts, balanceMap, rules, ccStatements, futureTxns, horizon, defaultCurrency, fxRates, rruleLib, insuranceState.data, plansState.data]);
+  }, [nonCreditAccounts, balanceMap, futureTxns, horizon, defaultCurrency, fxRates, expectedState.items]);
 
   // What the forecast leaves out, so its "Today" figure can be squared with the
   // Dashboard total: cards whose bills can't be projected, and uncounted accounts.
@@ -455,7 +398,7 @@ export function Cashflow() {
         </div>
       )}
 
-      {accountsState.data === null || balancesState.data === null ? (
+      {expectedState.accounts === null || expectedState.balances === null ? (
         <LoadingRows label="Loading your forecast…" />
       ) : forecast.length === 0 ? (
         <EmptyState

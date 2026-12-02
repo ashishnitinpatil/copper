@@ -49,7 +49,8 @@ import { addDays, formatRelativeDate, toDateString } from '@/lib/dates';
 import { Glyph } from '@/components/ui/Glyph';
 import { TransferAmount, isLoanPayment, paymentSplit, transferRoute } from '@/components/transfer';
 import { LoanPaymentModal } from './LoanPaymentModal';
-import { ExpectedList, expectedFor, useExpectedPayments } from './ExpectedList';
+import { ExpectedList, expectedFor } from './ExpectedList';
+import { useExpected } from '@/features/cashflow/useExpected';
 
 function useDebouncedValue<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -306,11 +307,11 @@ export function Transactions() {
   const loaded = pastQuery.data !== null && upcomingQuery.data !== null;
   // What Copper expects but isn't an entry yet (EMIs, card bills, repeating
   // entries): shown unfiltered or for one account, where it's clear what they are.
-  const allExpected = useExpectedPayments();
+  const allExpected = useExpected(30).items;
   const expected = useMemo(() => {
     if (filters.categoryId || filters.tagId || filters.kind || filters.dateFrom || filters.dateTo || debouncedSearch.trim())
       return [];
-    return (allExpected ?? []).filter((e) => !filters.accountId || expectedFor(e, filters.accountId));
+    return (allExpected ?? []).filter((e) => e.amount !== 0 && (!filters.accountId || expectedFor(e, filters.accountId)));
   }, [allExpected, filters, debouncedSearch]);
   const nothing = loaded && pastRows.length === 0 && upcomingQuery.data!.length === 0 && expected.length === 0;
 
@@ -732,7 +733,7 @@ export function Transactions() {
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Expected</h3>
                   <span className="text-xs text-slate-500">Next 30 days · added on their dates, or when paid</span>
                 </div>
-                <ExpectedList items={expected} />
+                <ExpectedList items={expected} accounts={accountsQuery.data ?? []} categories={categoriesQuery.data ?? []} />
               </div>
             )}
             {upcoming.map(renderDay)}

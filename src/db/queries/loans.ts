@@ -321,7 +321,7 @@ export async function autopayInsurance(db: DB): Promise<Map<string, number>> {
   // Tomorrow, so a payment recorded today counts.
   const tomorrow = toDateString(addDays(new Date(), 1));
   const shares = new Map<string, number>();
-  const loans = await db.execO<Account>("SELECT * FROM accounts WHERE type = 'loan' AND loan_autopay_from IS NOT NULL");
+  const loans = await db.execO<Account>("SELECT * FROM accounts WHERE type = 'loan' AND archived_at IS NULL AND loan_autopay_from IS NOT NULL");
   for (const a of loans) shares.set(a.id, await insuranceShare(db, a, tomorrow));
   return shares;
 }
