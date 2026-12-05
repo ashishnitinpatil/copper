@@ -42,6 +42,7 @@ const RELEASES: Release[] = [
           'Link previews say what Copper is, and a device whose book is gone shows the landing page again.',
           'Review shows both entries of a possible duplicate with their category and account.',
           'The instalment plan form on an entry fits a phone screen.',
+          'The home page says plainly how Copper is built, with links to its code and to this page.',
         ],
       },
     ],

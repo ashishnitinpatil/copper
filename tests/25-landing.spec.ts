@@ -28,7 +28,10 @@ test.describe('Landing', () => {
 
   test('What’s new lists the latest release first, links the code, and opens without the book', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('link', { name: 'What’s new' }).click();
+    // How Copper is built, with where to check it.
+    const made = page.getByRole('region', { name: 'Built in the open.' });
+    await expect(made.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/ashishnitinpatil/copper');
+    await made.getByRole('link', { name: 'What’s new' }).click();
     await expect(page).toHaveURL(/\/changelog$/);
     await expect(page.getByRole('heading', { name: 'What’s new', level: 1 })).toBeVisible();
     const releases = page.getByRole('region');

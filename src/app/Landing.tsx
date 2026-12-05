@@ -201,7 +201,7 @@ export function Landing() {
             className="h-24 w-24 drop-shadow-[0_14px_30px_rgba(0,0,0,0.55)]"
           />
           <p className="mt-8 font-mono text-xs uppercase tracking-[0.32em] text-[#D58A4F]">
-            Personal finance · Local-first
+            Expense tracker · Local-first
           </p>
           <h1 className="mt-4 font-display text-5xl font-semibold leading-[1.05] text-[#F6EDE3] sm:text-6xl">
             Money that stays yours.
@@ -402,8 +402,9 @@ export function Landing() {
         </div>
       </section>
 
-      {/* ── Origin story ── the honest meaning of the mark (built with AI) ── */}
-      <section className="border-y border-[#EBDFD1] bg-[#F4ECE1] px-6 py-20 sm:py-24">
+      {/* ── How it's made ── the honest meaning of the mark (built with AI),
+          and where every change can be checked ── */}
+      <section className="border-y border-[#EBDFD1] bg-[#F4ECE1] px-6 py-20 sm:py-24" aria-labelledby="made-heading">
         <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
           <img
             src="/icon.svg"
@@ -411,18 +412,24 @@ export function Landing() {
             aria-hidden
             className="h-16 w-16 drop-shadow-[0_8px_18px_rgba(168,95,44,0.25)]"
           />
-          <h2 className="mt-7 font-display text-3xl font-semibold text-[#2A1B12]">
-            Made by two, together.
+          <h2 id="made-heading" className="mt-7 font-display text-3xl font-semibold text-[#2A1B12]">
+            Built in the open.
           </h2>
           <p className="mt-5 text-base leading-relaxed text-[#5C4B3B]">
-            Copper was designed and built by one person and an AI, side by side. The
-            mark says it plainly: the solid copper coin is you, the open ring is the
-            AI, and the bright sliver where they meet is everything made in the
-            overlap.
+            Copper is built by one person working with an AI — the mark’s solid coin and
+            open ring. Every change is public on{' '}
+            <a href="https://github.com/ashishnitinpatil/copper" className="font-medium text-[#9E5429] underline underline-offset-2">
+              GitHub
+            </a>{' '}
+            and listed in{' '}
+            <Link to="/changelog" className="font-medium text-[#9E5429] underline underline-offset-2">
+              What’s new
+            </Link>
+            .
           </p>
           <p className="mt-4 text-base leading-relaxed text-[#5C4B3B]">
-            That partnership is in how Copper was <em>built</em> — not in who sees
-            your money. No AI, and no one else, ever reads your book.
+            The AI is in how Copper is <em>built</em>, not in who sees your money. No AI,
+            and no one else, ever reads your book.
           </p>
         </div>
       </section>
