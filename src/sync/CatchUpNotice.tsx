@@ -12,7 +12,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * (A device's very first sync has the full-screen SyncSetupScreen instead.)
  */
 export function CatchUpNotice() {
-  const { status, progress, lastSyncAt } = useSync();
+  const { status, progress, lastSyncAt, stopSync } = useSync();
   const firstPull = useIsFirstPull();
   if (status !== 'syncing' || firstPull || !lastSyncAt) return null;
   const days = Math.floor((Date.now() - new Date(lastSyncAt).getTime()) / DAY_MS);
@@ -43,6 +43,9 @@ export function CatchUpNotice() {
       </p>
       <div className="mt-3 flex items-center justify-between text-xs text-slate-300">
         <span>{step}</span>
+        <button type="button" className="underline decoration-dotted hover:text-slate-100" onClick={stopSync}>
+          Stop for now
+        </button>
       </div>
       <div
         className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-800"

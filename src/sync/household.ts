@@ -112,11 +112,15 @@ async function readBook(
   token: string,
   fileId: string,
   onProgress?: SyncProgressFn,
+  signal?: AbortSignal,
 ): Promise<{ book: BookFile; bytes: Uint8Array }> {
+  // Said before the first byte, so a download that never starts shows as one.
+  onProgress?.({ stage: 'download', done: 0, total: 0 });
   const bytes = await downloadBytes(
     token,
     fileId,
     onProgress && ((done, total) => onProgress({ stage: 'download', done, total })),
+    signal,
   );
   onProgress?.({ stage: 'prepare', done: 0, total: 0 });
   return { book: await gunzipJson<BookFile>(bytes), bytes };
@@ -328,6 +332,10 @@ export async function syncNow(
   db: DB,
   getAccessToken: () => Promise<string | null>,
   onProgress?: SyncProgressFn,
+  // Stop syncing: checked between steps and merge batches. Stopping anywhere is
+  // safe — merged batches are kept, and the book's version is only recorded at
+  // the end, so the next sync picks up where this one stopped.
+  signal?: AbortSignal,
 ): Promise<SyncResult> {
   const token = await getAccessToken();
   if (!token) throw new Error('Sign in with Google and try again.');
@@ -389,6 +397,7 @@ export async function syncNow(
   let copy: TrustedCopy | null | undefined;
   const getCopy = async () => (copy === undefined ? (copy = await trustedCopy(db, book, siteHex)) : copy);
   for (let attempt = 1; ; attempt++) {
+    signal?.throwIfAborted();
     const meta = await getFileMeta(token, bookId);
     const remoteChanged = meta.version !== (await getSetting(db, SYNC_KEYS.BOOK_VERSION));
     const syncedDbv = Number((await getSetting(db, SYNC_KEYS.SYNCED_DB_VERSION)) ?? -1);
@@ -412,7 +421,7 @@ export async function syncNow(
     let pulledBytes: Uint8Array | null = null;
     let pulledCells: ChangeRow[] = [];
     if (remoteChanged) {
-      const { book: remote, bytes } = await readBook(token, bookId, onProgress);
+      const { book: remote, bytes } = await readBook(token, bookId, onProgress, signal);
       const mine = await getSetting(db, SYNC_KEYS.BOOK_GENERATION);
       if (remote.generation !== mine) {
         if (mine) throw new BookReplacedError();
@@ -420,6 +429,7 @@ export async function syncNow(
         if (remote.generation) await setSetting(db, SYNC_KEYS.BOOK_GENERATION, remote.generation);
       }
       const remoteCells = await decodeBook(remote);
+      signal?.throwIfAborted();
       // A book that lost cells this device had (a write race) needs everything
       // here compared with it, to see them and put them back. With a copy that's
       // the copy plus what changed here since; only without one is the whole
@@ -436,6 +446,7 @@ export async function syncNow(
         ? await diffBook(localCells, remoteCells)
         : { toApply: (await diffBook(known!.cells, remoteCells)).toApply, localAhead: 0 };
       await assertKnownColumns(db, diff.toApply);
+      signal?.throwIfAborted();
       const left = diff.toApply.length;
       // Only a first sync holds the app (see SyncSetupScreen); a device that's
       // just behind catches up in the background, still usable.
@@ -454,7 +465,7 @@ export async function syncNow(
         db,
         diff.toApply,
         (done) => onProgress?.({ stage: 'apply', done: already + done, total }),
-        { bulk: firstSync },
+        { bulk: firstSync, signal },
       );
       onProgress?.({ stage: 'finish', done: 0, total: 0 });
       // Cleared whatever this merge's size: one resumed after being cut short
@@ -494,6 +505,7 @@ export async function syncNow(
       await recordSynced(db, meta.version, mergedDbv, { bookId, siteHex, bytes: pulledBytes!, checkedAt, cells: pulledCells });
       break;
     }
+    signal?.throwIfAborted();
     onProgress?.({ stage: 'upload', done: 0, total: 0 });
     const dbv = await getLocalDbVersion(db);
     const cells = base ? await overlayBook(base, await exportChangesSince(db, baseSince)) : await exportAllChanges(db);

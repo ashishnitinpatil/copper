@@ -133,7 +133,10 @@ export class FakeDrive {
     if (url.searchParams.get('alt') === 'media') {
       this.calls.push('download');
       if (this.downloadDelayMs) await new Promise((r) => setTimeout(r, this.downloadDelayMs));
-      return route.fulfill({ status: 200, contentType: f.mimeType, body: f.bytes, headers: { 'Content-Length': String(f.bytes.length) } });
+      // The page may have given up on it meanwhile (a stopped sync).
+      return route
+        .fulfill({ status: 200, contentType: f.mimeType, body: f.bytes, headers: { 'Content-Length': String(f.bytes.length) } })
+        .catch(() => {});
     }
     this.calls.push('meta');
     if (this.stalled.has('meta')) return new Promise<void>(() => {});

@@ -34,8 +34,25 @@ export function SyncPausedBanner() {
           : waitingOnSignIn
             ? 'Your latest changes are saved on this device but haven’t reached Google Drive yet — your Google sign-in has expired.'
             : null;
-  // Can't reach Drive (offline, a bad connection): not paused, just waiting.
-  if (!message && sync.connectionLost && sync.status !== 'signed-out') {
+  // Not paused, just waiting: the person stopped a sync, or Drive can't be
+  // reached (offline, a bad connection). Either way they can sync right away.
+  const waiting =
+    message || sync.status === 'signed-out'
+      ? null
+      : sync.stopped && sync.status !== 'syncing'
+        ? {
+            title: 'Sync stopped.',
+            text: 'Your changes are safe on this device. Copper syncs again when you tap Sync now, or next time you open it.',
+            action: 'Sync now',
+          }
+        : sync.connectionLost
+          ? {
+              title: 'Not synced yet.',
+              text: 'Copper couldn’t reach Google Drive. Your changes are safe on this device, and it tries again by itself every few minutes.',
+              action: 'Try now',
+            }
+          : null;
+  if (waiting) {
     const trying = sync.status === 'syncing';
     return (
       <div
@@ -43,10 +60,13 @@ export function SyncPausedBanner() {
         role="status"
       >
         <div className="flex items-start gap-2">
-          <WifiOff className="mt-0.5 h-4 w-4 shrink-0" />
+          {sync.stopped ? (
+            <PauseCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          ) : (
+            <WifiOff className="mt-0.5 h-4 w-4 shrink-0" />
+          )}
           <span>
-            <span className="font-medium">Not synced yet.</span> Copper couldn’t reach Google Drive. Your changes are
-            safe on this device, and it tries again by itself every few minutes.
+            <span className="font-medium">{waiting.title}</span> {waiting.text}
           </span>
         </div>
         <button
@@ -55,7 +75,7 @@ export function SyncPausedBanner() {
           disabled={trying}
           onClick={() => void sync.triggerSync('manual')}
         >
-          {trying ? 'Trying…' : 'Try now'}
+          {trying ? 'Trying…' : waiting.action}
         </button>
       </div>
     );

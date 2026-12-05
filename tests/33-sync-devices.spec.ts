@@ -188,3 +188,155 @@ test('when Drive stays out of reach, every page says so, and Try now syncs once 
   await synced(page, before);
   await expect(banner).toHaveCount(0);
 });
+
+test('Stop syncing stops it at once, keeps it stopped, and Sync now picks it up again', async ({ page }) => {
+  test.setTimeout(90_000);
+  const drive = new FakeDrive();
+  await drive.install(page.context());
+  await resetAndLoad(page, '/dashboard');
+  await signInFake(page);
+  await page.reload();
+  await ready(page);
+  await synced(page, '');
+
+  // The book changed elsewhere, and the download is slow: the sync on opening
+  // Settings sits on it.
+  drive.book()!.version++;
+  drive.downloadDelayMs = 60_000;
+  await page.goto('/settings');
+  await ready(page);
+  await expect.poll(() => drive.calls.includes('download'), { message: 'the sync is downloading' }).toBe(true);
+  const chip = page.getByRole('progressbar', { name: 'Syncing' });
+  await expect(chip).toBeVisible();
+  await page.getByRole('button', { name: 'Stop syncing' }).click();
+  await expect(chip).toHaveCount(0, { timeout: 5_000 });
+  await expect(page.getByText('stopped — syncs again when you tap Sync now')).toBeVisible();
+
+  // Stopped means stopped: a new entry doesn't start a sync by itself.
+  drive.downloadDelayMs = 0;
+  const before = await lastSync(page);
+  const asked = drive.calls.length;
+  await addEntry(page, 's1', 'From A, while stopped', '2026-11-19');
+  await page.getByRole('tab', { name: 'Preferences' }).click(); // somewhere else, no reload
+  await page.waitForTimeout(7_000); // past the sync a save asks for (5 s)
+  expect(drive.calls.slice(asked), 'no sync while stopped').toEqual([]);
+
+  // The banner says so on other pages, and Sync now carries on: the entry reaches Drive.
+  await page.getByRole('link', { name: /Transactions/ }).first().click();
+  const banner = page.getByRole('status').filter({ hasText: 'Sync stopped' });
+  await expect(banner).toBeVisible();
+  await banner.getByRole('button', { name: 'Sync now' }).click();
+  await synced(page, before);
+  await expect(banner).toHaveCount(0);
+  expect(drive.calls.slice(asked)).toContain('upload');
+
+  // Sync details in Settings tell it step by step, and outlast a reload.
+  await page.goto('/settings');
+  await ready(page);
+  await page.getByText('Sync details').click();
+  const rows = page.getByRole('list', { name: 'Recent syncs' }).getByRole('listitem');
+  const asked2 = rows.filter({ hasText: 'You asked' });
+  await expect(asked2).toContainText('Done in');
+  await expect(asked2).toContainText('upload');
+  const stoppedRow = rows.filter({ hasText: 'Stopped after' });
+  await expect(stoppedRow).toHaveCount(1);
+  await expect(stoppedRow).toContainText('download');
+});
+
+/** A second device that joins the book `drive` holds, and has synced it. */
+async function joinedDevice(browser: import('@playwright/test').Browser, drive: FakeDrive) {
+  const ctx = await browser.newContext({ baseURL: BASE });
+  await drive.install(ctx);
+  const page = await ctx.newPage();
+  await page.goto('/privacy');
+  await signInFake(page);
+  await page.evaluate((id) => localStorage.setItem('et-join-book-id', id), drive.book()!.id);
+  await page.goto('/dashboard');
+  await ready(page);
+  await synced(page, '');
+  return { ctx, page };
+}
+
+async function startedBook(page: Page, drive: FakeDrive) {
+  await drive.install(page.context());
+  await resetAndLoad(page, '/dashboard');
+  await signInFake(page);
+  await page.reload();
+  await ready(page);
+  await synced(page, '');
+}
+
+test('a merge cut short by a reload finishes on the next start, with nothing doubled', async ({ page, browser }) => {
+  test.setTimeout(150_000);
+  const drive = new FakeDrive();
+  await startedBook(page, drive);
+  const { ctx, page: b } = await joinedDevice(browser, drive);
+
+  // A adds a lot while B is away: enough that B's merge takes a while.
+  const [[cash]] = (await appSql(page, "SELECT id FROM accounts WHERE name = 'Cash'")) as string[][];
+  await appSql(
+    page,
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4000)
+     INSERT INTO transactions (id, account_id, amount_minor, kind, occurred_on, note, created_at)
+     SELECT 'bulk-' || i, ?, -100, 'expense', '2026-11-18', 'From A, bulk ' || i, '2026-11-18' FROM n`,
+    [cash],
+  );
+  const aBefore = await lastSync(page);
+  await page.reload();
+  await ready(page);
+  await synced(page, aBefore);
+
+  // B starts merging, and is reloaded partway through.
+  const bBefore = await lastSync(b);
+  await b.reload();
+  await ready(b);
+  await expect(b.getByRole('status').filter({ hasText: 'Merging' })).toBeVisible({ timeout: 30_000 });
+  const midway = Number((await appSql(b, "SELECT count(*) FROM transactions WHERE id LIKE 'bulk-%'"))[0][0]);
+  await b.reload();
+  await ready(b);
+  await synced(b, bBefore, 90_000);
+
+  const count = 'SELECT count(*) FROM transactions';
+  expect(midway, 'the reload came partway through').toBeLessThan(4000);
+  expect((await appSql(b, count))[0][0]).toBe((await appSql(page, count))[0][0]);
+  const [[bulk]] = await appSql(b, "SELECT count(*) FROM transactions WHERE id LIKE 'bulk-%'");
+  expect(bulk).toBe(4000);
+  await ctx.close();
+});
+
+test('two devices editing the same entry end up agreeing on one version', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const drive = new FakeDrive();
+  await drive.install(page.context());
+  await resetAndLoad(page, '/dashboard');
+  await addEntry(page, 'same', 'From A, original', '2026-11-18');
+  await signInFake(page);
+  await page.reload();
+  await ready(page);
+  await synced(page, '');
+  const { ctx, page: b } = await joinedDevice(browser, drive);
+  await expect.poll(() => notes(b)).toEqual(['From A, original']);
+
+  // Both edit it before either syncs: A the note, B the note and the amount.
+  await page.route(/googleapis/, (r) => r.abort());
+  await b.route(/googleapis/, (r) => r.abort());
+  await appSql(page, "UPDATE transactions SET note = 'From A, edited' WHERE id = 'same'");
+  await appSql(b, "UPDATE transactions SET note = 'From B, edited', amount_minor = -999 WHERE id = 'same'");
+  await page.unroute(/googleapis/);
+  await b.unroute(/googleapis/);
+
+  // Each syncs, then A again to take B's: both hold the same entry, once.
+  for (const p of [page, b, page]) {
+    const before = await lastSync(p);
+    await p.reload();
+    await ready(p);
+    await synced(p, before);
+  }
+  const row = "SELECT note, amount_minor, (SELECT count(*) FROM transactions WHERE id = 'same') FROM transactions WHERE id = 'same'";
+  const onA = await appSql(page, row);
+  expect(await appSql(b, row)).toEqual(onA);
+  expect(onA[0][2]).toBe(1);
+  // B's amount, which A never touched, survives whichever note won.
+  expect(onA[0][1]).toBe(-999);
+  await ctx.close();
+});

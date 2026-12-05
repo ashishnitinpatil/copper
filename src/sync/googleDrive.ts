@@ -202,8 +202,9 @@ export async function downloadBytes(
   fileId: string,
   /** Bytes received so far, and the file size (0 when Drive doesn't say). */
   onProgress?: (done: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
-  const res = await driveFetch(token, `/files/${fileId}?alt=media`);
+  const res = await driveFetch(token, `/files/${fileId}?alt=media`, { signal });
   if (!onProgress || !res.body) return new Uint8Array(await res.arrayBuffer());
   const total = Number(res.headers.get('Content-Length')) || 0;
   const reader = res.body.getReader();

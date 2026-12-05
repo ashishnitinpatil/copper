@@ -40,6 +40,7 @@ import {
 } from './driveBackup';
 import type { BackupFile } from '@/features/export/exportData';
 import { getSetting, getSettingNumber, setSetting, SETTINGS_KEYS } from '@/db/queries/settings';
+import { logSyncStart } from './syncLog';
 
 export type SyncStatus = 'idle' | 'syncing' | 'error' | 'offline' | 'signed-out';
 
@@ -67,6 +68,11 @@ interface SyncContextValue {
   // True when the last sync couldn't reach Google Drive, even after trying again
   // quietly. Sync carries on trying by itself; the person can also try now.
   connectionLost: boolean;
+  // True after the person stopped a sync: none starts by itself until they sync
+  // again (or reopen Copper). Their changes stay on this device meanwhile.
+  stopped: boolean;
+  /** Stop the running sync at its next step; what it merged so far is kept. */
+  stopSync: () => void;
   // Set when this device's first sync found a book this account already has:
   // sync pauses until the person picks Start fresh or Merge for it.
   foundBookId: string | null;
@@ -126,6 +132,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [lastResult, setLastResult] = useState<SyncResult | null>(null);
   const [progress, setProgress] = useState<SyncProgress | null>(null);
   const [connectionLost, setConnectionLost] = useState(false);
+  const [stopped, setStopped] = useState(false);
+  const stoppedRef = useRef(false);
+  const stopper = useRef<AbortController | null>(null);
   // A long sync (a big pull, a full compare) stops when a phone's screen sleeps.
   useWakeLock(progress !== null);
   const [error, setError] = useState<string | null>(null);
@@ -204,6 +213,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const triggerSync = useCallback(
     async (reason?: string) => {
       if (inFlight.current) return;
+      const isManual = reason === 'manual';
+      if (stoppedRef.current && !isManual) return;
       if (!auth.google) {
         setStatus('signed-out');
         return;
@@ -212,7 +223,6 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         setStatus('offline');
         return;
       }
-      const isManual = reason === 'manual';
       const hasFreshToken =
         !!auth.google.accessToken && auth.google.expiresAt - 60_000 > Date.now();
       // Without the sign-in helper, renewing needs a popup, which only a click may open.
@@ -234,6 +244,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       if (retryTimer.current) clearTimeout(retryTimer.current);
       retryTimer.current = null;
       inFlight.current = true;
+      stoppedRef.current = false;
+      setStopped(false);
+      const stop = (stopper.current = new AbortController());
+      const log = logSyncStart(reason ?? 'sync');
+      const onProgress = (p: SyncProgress) => {
+        log.step(p.stage);
+        setProgress(p);
+      };
       lastStartedAt.current = Date.now();
       let done!: () => void;
       running.current = new Promise<void>((r) => (done = r));
@@ -246,10 +264,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         // the amber reconnect hint rather than a red failure.
         const token = await auth.getGoogleAccessToken();
         if (!token) {
+          log.end('failed', 'Not signed in to Google');
           setStatus('signed-out');
           return;
         }
-        let result = await syncNow(db, async () => token, setProgress);
+        let result = await syncNow(db, async () => token, onProgress, stop.signal);
         // The merge is done; the upload and backup that may follow needn't hold the app.
         setProgress(null);
         // First sync after a reset: the book's devices are in now, so retire
@@ -260,6 +279,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           await setSetting(db, SYNC_KEYS.RETIRE_SITE, '');
           if (changed) result = await syncNow(db, async () => token);
         }
+        log.end('done');
         setLastResult(result);
         quietFailures.current = 0;
         setConnectionLost(false);
@@ -279,13 +299,21 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         }
         await refreshStatus();
       } catch (e) {
+        if (stop.signal.aborted) {
+          // Stopped on purpose: not an error, and nothing to retry by itself.
+          log.end('stopped');
+          setStatus('idle');
+          return;
+        }
         if (!isManual && isTransientSyncError(e) && quietFailures.current < QUIET_RETRIES) {
           quietFailures.current++;
+          log.end('retrying', describeSyncError(e));
           console.warn('Sync interrupted; trying again shortly:', e);
           setStatus(navigator.onLine ? 'idle' : 'offline');
           retryTimer.current = setTimeout(() => void triggerSyncRef.current('retry'), QUIET_RETRY_MS);
           return;
         }
+        log.end('failed', describeSyncError(e));
         setError(describeSyncError(e));
         setNeedsReauth(isReauthError(e));
         setBookReplaced(e instanceof BookReplacedError);
@@ -297,6 +325,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         lastErrorAt.current = Date.now();
       } finally {
         inFlight.current = false;
+        stopper.current = null;
         running.current = null;
         done();
         setProgress(null);
@@ -307,6 +336,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
   const triggerSyncRef = useRef(triggerSync);
   triggerSyncRef.current = triggerSync;
+
+  const stopSync = useCallback(() => {
+    stoppedRef.current = true;
+    setStopped(true);
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = null;
+    stopper.current?.abort();
+  }, []);
 
   useEffect(() => {
     if (!auth.google) {
@@ -452,6 +489,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         bookMissing,
         newerBook,
         connectionLost,
+        stopped,
+        stopSync,
         foundBookId,
         bookId,
         appFolderId,
