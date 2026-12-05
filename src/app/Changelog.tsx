@@ -40,6 +40,8 @@ const RELEASES: Release[] = [
         items: [
           'Back on a phone closes an open dropdown instead of leaving the page.',
           'Link previews say what Copper is, and a device whose book is gone shows the landing page again.',
+          'Review shows both entries of a possible duplicate with their category and account.',
+          'The instalment plan form on an entry fits a phone screen.',
         ],
       },
     ],

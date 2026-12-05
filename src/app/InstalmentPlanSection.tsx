@@ -268,7 +268,7 @@ function PlanForm({
       </div>
       <Select label="Billed as" value={byShare ? 'share' : 'equal'} onChange={(e) => setByShare(e.target.value === 'share')}>
         <option value="equal">Equal monthly instalments</option>
-        <option value="share">A share each month, the rest at the end (balance transfer)</option>
+        <option value="share">Balance transfer: a share a month</option>
       </Select>
       {byShare ? (
         <Input
@@ -278,8 +278,8 @@ function PlanForm({
           onChange={(e) => setShareInput(e.target.value)}
         />
       ) : (
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
             <Input
               label="Interest rate (%)"
               inputMode="decimal"
@@ -287,7 +287,7 @@ function PlanForm({
               onChange={(e) => setRateInput(e.target.value)}
             />
             <Select
-              aria-label="Interest rate per"
+              label="Per"
               value={rateUnit}
               onChange={(e) => {
                 const unit = e.target.value as 'month' | 'year';
@@ -296,8 +296,8 @@ function PlanForm({
                 setRateUnit(unit);
               }}
             >
-              <option value="month">a month</option>
-              <option value="year">a year</option>
+              <option value="month">month</option>
+              <option value="year">year</option>
             </Select>
           </div>
           <Select label="Charged" value={method} onChange={(e) => setMethod(e.target.value as 'reducing' | 'flat')}>
@@ -306,7 +306,8 @@ function PlanForm({
           </Select>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3">
+      {/* Stacked on a phone: "Nov 3, 2026 statement" needs the width. */}
+      <div className="grid gap-3 sm:grid-cols-2">
         <Input
           label="Processing fee"
           inputMode="decimal"
