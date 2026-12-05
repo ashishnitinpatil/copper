@@ -1,0 +1,73 @@
+import { LegalPage } from './Legal';
+
+// What changed in each release, newest first. One entry per deploy, written for
+// the people using Copper: what changed and why it matters, not how. Small fixes
+// share one "UI fixes" or "Bug fixes" line. History starts at the first release
+// with this page; it isn't backfilled.
+
+const REPO = 'https://github.com/ashishnitinpatil/copper';
+
+interface Release {
+  date: string;
+  groups: { title: string; items: string[] }[];
+}
+
+const RELEASES: Release[] = [
+  {
+    date: '5 December 2026',
+    groups: [
+      {
+        title: 'Sync',
+        items: [
+          'A device that hasn’t synced for a week or more catches up in seconds rather than minutes, and shows how far along it is while it does.',
+          'Copper no longer gets stuck on “Syncing”: a request Google Drive doesn’t answer is dropped after 30 seconds and tried again.',
+          'Adding and editing entries stays responsive while a sync runs, even on a book with years of history.',
+          'When Google Drive can’t be reached, every page says so, with a Try now button for when your connection is back.',
+          'Stop syncing, in Settings and on the catch-up notice. Copper syncs again when you tap Sync now, or next time you open it.',
+          'Sync details in Settings: this device’s last 20 syncs, step by step, so a slow or stuck sync can be seen rather than guessed at.',
+        ],
+      },
+      {
+        title: 'Upcoming and Cashflow',
+        items: [
+          'Upcoming in Transactions now lists payments that are due but aren’t entries yet: loan EMIs, card bills, card instalments and repeating entries, each with a link to where it’s set up.',
+          'Cashflow’s card bills start folded, with what’s due in one line.',
+          'Dates read Today, Yesterday and Tomorrow; any other day by its date.',
+        ],
+      },
+      {
+        title: 'UI fixes',
+        items: [
+          'Back on a phone closes an open dropdown instead of leaving the page.',
+          'Link previews say what Copper is, and a device whose book is gone shows the landing page again.',
+        ],
+      },
+    ],
+  },
+];
+
+export function Changelog() {
+  return (
+    <LegalPage title="What’s new" updated={RELEASES[0].date}>
+      <p>
+        Copper changes often. Each release is listed here, newest first. Copper is open source: every change, down to
+        the line, is on <a href={REPO}>GitHub</a>.
+      </p>
+      {RELEASES.map((r) => (
+        <section key={r.date} aria-label={r.date}>
+          <h2>{r.date}</h2>
+          {r.groups.map((g) => (
+            <div key={g.title} className="mt-4">
+              <h3 className="font-medium text-[#33241A]">{g.title}</h3>
+              <ul>
+                {g.items.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+      ))}
+    </LegalPage>
+  );
+}

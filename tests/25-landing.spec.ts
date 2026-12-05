@@ -26,6 +26,17 @@ test.describe('Landing', () => {
     expect(await page.evaluate(() => sessionStorage.getItem('saw-loading'))).toBeNull();
   });
 
+  test('What’s new lists the latest release first, links the code, and opens without the book', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('link', { name: 'What’s new' }).click();
+    await expect(page).toHaveURL(/\/changelog$/);
+    await expect(page.getByRole('heading', { name: 'What’s new', level: 1 })).toBeVisible();
+    const releases = page.getByRole('region');
+    await expect(releases.first().getByRole('heading', { level: 2 })).toContainText('2026');
+    await expect(page.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/ashishnitinpatil/copper');
+    expect(await page.evaluate(() => indexedDB.databases().then((d) => d.length))).toBe(0);
+  });
+
   test('someone who uses Copper here goes straight to their dashboard', async ({ page }) => {
     await resetAndLoad(page, '/dashboard');
     await page.goto('/');

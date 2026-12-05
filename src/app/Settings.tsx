@@ -167,6 +167,8 @@ export function Settings() {
         <Link to="/privacy" className="hover:text-slate-400">Privacy</Link>
         {' · '}
         <Link to="/terms" className="hover:text-slate-400">Terms</Link>
+        {' · '}
+        <Link to="/changelog" className="hover:text-slate-400">What’s new</Link>
       </p>
     </PageShell>
   );

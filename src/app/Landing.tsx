@@ -480,6 +480,7 @@ export function Landing() {
             <Link to="/from-monefy" className="hover:text-[#33241A]">Moving from Monefy</Link>
             <Link to="/privacy" className="hover:text-[#33241A]">Privacy</Link>
             <Link to="/terms" className="hover:text-[#33241A]">Terms</Link>
+            <Link to="/changelog" className="hover:text-[#33241A]">What’s new</Link>
           </span>
         </footer>
       </section>

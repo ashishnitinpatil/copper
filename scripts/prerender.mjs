@@ -1,4 +1,4 @@
-// Pre-renders the public pages (home, guides, privacy, terms) into static HTML after
+// Pre-renders the public pages (home, guides, privacy, terms, changelog) into static HTML after
 // `vite build`, so crawlers and Google's OAuth reviewers — which don't run
 // JavaScript — see real content instead of an empty <div id="root">.
 //
@@ -36,6 +36,11 @@ const PAGES = [
     route: '/terms',
     file: 'dist/terms.html',
     description: 'The terms for using Copper, a free, local-first expense tracker.',
+  },
+  {
+    route: '/changelog',
+    file: 'dist/changelog.html',
+    description: 'What changed in each Copper release, newest first.',
   },
 ];
 

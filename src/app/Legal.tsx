@@ -84,6 +84,7 @@ export function LegalPage({ title, updated = UPDATED, children }: { title: strin
           <Link to="/from-monefy" className="hover:text-[#33241A]">Moving from Monefy</Link>
           <Link to="/privacy" className="hover:text-[#33241A]">Privacy</Link>
           <Link to="/terms" className="hover:text-[#33241A]">Terms</Link>
+          <Link to="/changelog" className="hover:text-[#33241A]">What’s new</Link>
           <ContactLink className="hover:text-[#33241A]">Contact</ContactLink>
         </footer>
       </article>
