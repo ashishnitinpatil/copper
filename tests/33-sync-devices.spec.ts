@@ -90,6 +90,17 @@ test('a device away for days catches up with its partner, and sends what it adde
   drive.downloadDelayMs = 0;
   await expect(notice).toHaveCount(0);
   await expect.poll(() => notes(b2)).toEqual(['From A, before', 'From A, while B was away', 'From B, offline']);
+  // After merging A's cells, B tells its own edits apart from them through
+  // the clock tables (site 0), as crsql_changes does: else every sync re-uploads.
+  const clocks = (await appSql(b2, "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%\\_\\_crsql\\_clock' ESCAPE '\\'")).map(
+    ([n]) => n as string,
+  );
+  const [[ownFromClocks]] = await appSql(b2, `SELECT ${clocks.map((t) => `(SELECT count(*) FROM "${t}" WHERE db_version > 0 AND site_id = 0)`).join(' + ')}`);
+  const [[ownFromChanges]] = await appSql(b2, 'SELECT count(*) FROM crsql_changes WHERE db_version > 0 AND site_id = crsql_site_id()');
+  const [[all]] = await appSql(b2, 'SELECT count(*) FROM crsql_changes');
+  expect(ownFromClocks).toBe(ownFromChanges);
+  expect(Number(ownFromClocks)).toBeGreaterThan(0);
+  expect(Number(ownFromClocks)).toBeLessThan(Number(all));
 
   const aAfter = await lastSync(page);
   await page.clock.setFixedTime(new Date('2026-12-01T12:00:00'));
@@ -120,4 +131,60 @@ test('cells counted from the clock tables match crsql_changes', async ({ page })
   const [[fromClocks]] = await appSql(page, `SELECT ${clocks.map((t) => `(SELECT count(*) FROM "${t}")`).join(' + ')}`);
   const [[fromChanges]] = await appSql(page, 'SELECT count(*) FROM crsql_changes');
   expect(fromClocks).toBe(fromChanges);
+});
+
+test('a request Drive never answers doesn’t hold sync on "Syncing": it gives up and tries again', async ({ page }) => {
+  // Real time: the request is given up after 30 s, and tried again 15 s later.
+  test.setTimeout(120_000);
+  const drive = new FakeDrive();
+  await drive.install(page.context());
+  await resetAndLoad(page, '/dashboard');
+  await signInFake(page);
+  await page.reload();
+  await ready(page);
+  await synced(page, '');
+
+  // Drive stops answering, and there's something new here to send.
+  drive.stalled.add('meta');
+  const metaCalls = () => drive.calls.filter((c) => c === 'meta').length;
+  const asked = metaCalls();
+  const before = await lastSync(page);
+  await addEntry(page, 'x1', 'From A, while Drive stalled', '2026-11-19');
+  await page.goto('/settings');
+  await ready(page);
+  await expect.poll(metaCalls, { message: 'a sync asked Drive' }).toBeGreaterThan(asked);
+  await expect(page.getByRole('status').filter({ hasText: 'Syncing' })).toBeVisible();
+
+  // Drive answers again; the stalled request is given up and the retry goes through.
+  drive.stalled.clear();
+  await synced(page, before, 70_000);
+  await expect(page.getByRole('status').filter({ hasText: 'Syncing' })).toHaveCount(0);
+  expect(drive.book()!.version, 'the entry reached Drive').toBeGreaterThan(1);
+});
+
+test('when Drive stays out of reach, every page says so, and Try now syncs once it’s back', async ({ page }) => {
+  // Real time: three quiet retries, 15 s apart, before it says anything.
+  test.setTimeout(150_000);
+  const drive = new FakeDrive();
+  await drive.install(page.context());
+  await resetAndLoad(page, '/dashboard');
+  await signInFake(page);
+  await page.reload();
+  await ready(page);
+  await synced(page, '');
+
+  drive.offline = true;
+  const before = await lastSync(page);
+  await addEntry(page, 'x1', 'From A, offline', '2026-11-19');
+  await page.goto('/transactions');
+  await ready(page);
+  const banner = page.getByRole('status').filter({ hasText: 'Not synced yet' });
+  await expect(banner).toBeVisible({ timeout: 80_000 });
+  await expect(banner).toContainText('tries again by itself');
+
+  // The connection's back, and the person knows it first.
+  drive.offline = false;
+  await banner.getByRole('button', { name: 'Try now' }).click();
+  await synced(page, before);
+  await expect(banner).toHaveCount(0);
 });

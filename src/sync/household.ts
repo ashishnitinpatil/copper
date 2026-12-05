@@ -124,7 +124,7 @@ async function readBook(
 
 async function encodeCells(db: DB, cells: ChangeRow[], siteHex: string): Promise<Uint8Array> {
   const generation = (await getSetting(db, SYNC_KEYS.BOOK_GENERATION)) || undefined;
-  return gzipJson(encodeBook(cells, siteHex, generation));
+  return gzipJson(await encodeBook(cells, siteHex, generation));
 }
 
 // Reads every cell out of the local database: seconds on a large book, with
@@ -179,15 +179,22 @@ async function trustedCopy(db: DB, bookId: string, siteHex: string): Promise<Tru
     cells = unpacked.cells;
   } else {
     try {
-      cells = decodeBook(await gunzipJson<BookFile>(copy.bytes));
+      cells = await decodeBook(await gunzipJson<BookFile>(copy.bytes));
     } catch {
       return null;
     }
   }
   if (Date.now() - copy.checkedAt < FULL_CHECK_EVERY_MS) return { cells, checkedAt: copy.checkedAt };
-  const here = overlayBook(cells, await exportChangesSince(db, Number(synced)));
+  const here = await overlayBook(cells, await exportChangesSince(db, Number(synced)));
   if (here.length !== (await countCells(db))) return null;
   return { cells, checkedAt: Date.now() };
+}
+
+async function clockTables(db: DB): Promise<string[]> {
+  const rows = await db.execO<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%\\_\\_crsql\\_clock' ESCAPE '\\'",
+  );
+  return rows.map((r) => r.name);
 }
 
 /**
@@ -198,11 +205,9 @@ async function trustedCopy(db: DB, bookId: string, siteHex: string): Promise<Tru
  * downloading. This takes a tenth of a second.
  */
 async function countCells(db: DB): Promise<number> {
-  const tables = await db.execO<{ name: string }>(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%\\_\\_crsql\\_clock' ESCAPE '\\'",
-  );
+  const tables = await clockTables(db);
   if (tables.length === 0) return 0;
-  const sum = tables.map(({ name }) => `(SELECT count(*) FROM "${name}")`).join(' + ');
+  const sum = tables.map((name) => `(SELECT count(*) FROM "${name}")`).join(' + ');
   const rows = await db.execO<{ n: number }>(`SELECT ${sum} AS n`);
   return Number(rows[0]?.n ?? -1);
 }
@@ -236,29 +241,21 @@ async function assertKnownColumns(db: DB, rows: ChangeRow[]): Promise<void> {
 }
 
 // Edits made on this device since `dbVersion` (merged-in cells keep their
-// origin device's site id).
-// Reads the changed cells rather than count(*): cr-sqlite answers a count by
-// scanning every cell (a third of a second on a big book), but finds the cells
-// after a version through its index (milliseconds). Unless what changed is
-// itself big (a big merge just landed): then the scan is the cheaper one.
-async function countOwnChangesSince(db: DB, dbVersion: number, siteHex: string, big = false): Promise<number> {
-  if (big) {
-    const rows = await db.execO<{ n: number }>(
-      'SELECT count(*) AS n FROM crsql_changes WHERE db_version > ? AND site_id = crsql_site_id()',
-      [dbVersion],
-    );
-    return Number(rows[0]?.n ?? 0);
-  }
-  const own = hexToBase64(siteHex);
-  return (await exportChangesSince(db, dbVersion)).filter((r) => r.site_id === own).length;
+// origin device's site id; this device's own are site 0 in the clock tables).
+// Counted from cr-sqlite's clock tables through their db_version index, like
+// countCells: counting crsql_changes builds every cell to count it, which after
+// a big merge held the database (and every save) for seconds on a phone.
+async function countOwnChangesSince(db: DB, dbVersion: number): Promise<number> {
+  const tables = await clockTables(db);
+  if (tables.length === 0) return 0;
+  const sum = tables.map((name) => `(SELECT count(*) FROM "${name}" WHERE db_version > ? AND site_id = 0)`).join(' + ');
+  const rows = await db.execO<{ n: number }>(`SELECT ${sum} AS n`, tables.map(() => dbVersion));
+  return Number(rows[0]?.n ?? 0);
 }
 
 async function countLocalChangesSince(db: DB, dbVersion: number): Promise<number> {
   return (await exportChangesSince(db, dbVersion)).length;
 }
-
-const hexToBase64 = (hex: string) =>
-  btoa(String.fromCharCode(...(hex.match(/../g) ?? []).map((b) => parseInt(b, 16))));
 
 // ── sync ────────────────────────────────────────────────────────────────────
 
@@ -422,22 +419,22 @@ export async function syncNow(
         // First sync with this book (a join): adopt its generation.
         if (remote.generation) await setSetting(db, SYNC_KEYS.BOOK_GENERATION, remote.generation);
       }
-      const remoteCells = decodeBook(remote);
+      const remoteCells = await decodeBook(remote);
       // A book that lost cells this device had (a write race) needs everything
       // here compared with it, to see them and put them back. With a copy that's
       // the copy plus what changed here since; only without one is the whole
       // database read (slow: seconds on a big book, the database held).
-      const full = !known || bookRegressed(known.cells, remoteCells);
+      const full = !known || (await bookRegressed(known.cells, remoteCells));
       const localCells = !full
         ? null
         : known
-          ? overlayBook(known.cells, await exportChangesSince(db, syncedDbv))
+          ? await overlayBook(known.cells, await exportChangesSince(db, syncedDbv))
           : await exportAllChanges(db);
       // From the copy: everything here is the copy plus local changes, so only
       // what changed in the book since the copy needs merging.
       const diff = localCells
-        ? diffBook(localCells, remoteCells)
-        : { toApply: diffBook(known!.cells, remoteCells).toApply, localAhead: 0 };
+        ? await diffBook(localCells, remoteCells)
+        : { toApply: (await diffBook(known!.cells, remoteCells)).toApply, localAhead: 0 };
       await assertKnownColumns(db, diff.toApply);
       const left = diff.toApply.length;
       // Only a first sync holds the app (see SyncSetupScreen); a device that's
@@ -475,15 +472,15 @@ export async function syncNow(
         // now, without reading the whole database a second time.
         baseSince = beforeApply;
         if (diff.localAhead > 0) {
-          base = overlayBook(localCells, await exportChangesSince(db, beforeApply));
-          pushed = diffBook(base, remoteCells).localAhead;
+          base = await overlayBook(localCells, await exportChangesSince(db, beforeApply));
+          pushed = (await diffBook(base, remoteCells)).localAhead;
         }
       } else {
-        pushed = await countOwnChangesSince(db, syncedDbv, siteHex, left >= BIG_MERGE_CELLS);
+        pushed = await countOwnChangesSince(db, syncedDbv);
       }
       // Anything added here while the merge ran is ahead of the book too.
       mergedDbv = await getLocalDbVersion(db);
-      pushed = Math.max(pushed, await countOwnChangesSince(db, beforeApply, siteHex, left >= BIG_MERGE_CELLS));
+      pushed = Math.max(pushed, await countOwnChangesSince(db, beforeApply));
       needsUpload = pushed > 0;
       pulledBytes = bytes;
       pulledCells = remoteCells;
@@ -499,7 +496,7 @@ export async function syncNow(
     }
     onProgress?.({ stage: 'upload', done: 0, total: 0 });
     const dbv = await getLocalDbVersion(db);
-    const cells = base ? overlayBook(base, await exportChangesSince(db, baseSince)) : await exportAllChanges(db);
+    const cells = base ? await overlayBook(base, await exportChangesSince(db, baseSince)) : await exportAllChanges(db);
     const body = await encodeCells(db, cells, siteHex);
     // Someone wrote while we merged (or encoded): merge their write too before
     // uploading. Checked after encoding, which takes seconds on a big book.

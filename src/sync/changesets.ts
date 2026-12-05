@@ -1,3 +1,4 @@
+import { breathe } from '@/lib/breathe';
 import type { DB } from '@/db/wasm';
 
 export interface ChangeRow {
@@ -193,9 +194,7 @@ async function applyInBatches(
     onProgress?.(applied);
     // Yield between batches so the main thread (sqlite runs on it) can repaint
     // and the VFS can settle before the next transaction opens.
-    if (start + APPLY_CHUNK_ROWS < rows.length) {
-      await new Promise((resolve) => setTimeout(resolve));
-    }
+    if (start + APPLY_CHUNK_ROWS < rows.length) await breathe();
   }
   return applied;
 }

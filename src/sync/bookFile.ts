@@ -1,3 +1,4 @@
+import { breathe } from '@/lib/breathe';
 import type { ChangeRow } from './changesets';
 import type { BackupFile } from '@/features/export/exportData';
 
@@ -80,7 +81,11 @@ function isBlobValue(v: unknown): v is { $b: string } {
   return !!v && typeof v === 'object' && typeof (v as { $b?: unknown }).$b === 'string';
 }
 
-export function encodeBook(rows: ChangeRow[], updatedBy: string, generation?: string): BookFile {
+// Going through a big book's cells in one go froze the screen, and held up
+// saves, for seconds on a phone: the loops below breathe every SLICE cells.
+const SLICE = 5000;
+
+export async function encodeBook(rows: ChangeRow[], updatedBy: string, generation?: string): Promise<BookFile> {
   const sites: string[] = [];
   const siteIdx = new Map<string, number>();
   const site = (s: string) => {
@@ -95,7 +100,9 @@ export function encodeBook(rows: ChangeRow[], updatedBy: string, generation?: st
 
   // Group cells: table -> pk -> row index, and table -> cid -> cells.
   const byTable = new Map<string, { pkIdx: Map<string, number>; pks: string[]; cols: Map<string, ChangeRow[]> }>();
+  let n = 0;
   for (const r of rows) {
+    if (++n % SLICE === 0) await breathe();
     let t = byTable.get(r.table);
     if (!t) {
       t = { pkIdx: new Map(), pks: [], cols: new Map() };
@@ -114,6 +121,7 @@ export function encodeBook(rows: ChangeRow[], updatedBy: string, generation?: st
   for (const [name, t] of byTable) {
     const cols: Record<string, BookColumn> = {};
     for (const [cid, cells] of t.cols) {
+      await breathe();
       cells.sort((a, b) => t.pkIdx.get(a.pk)! - t.pkIdx.get(b.pk)!);
       const idx = cells.map((c) => t.pkIdx.get(c.pk)!);
       const col: BookColumn = {
@@ -148,7 +156,7 @@ export class NewerBookError extends Error {
   }
 }
 
-export function decodeBook(book: BookFile): ChangeRow[] {
+export async function decodeBook(book: BookFile): Promise<ChangeRow[]> {
   if (book?.format === 'copper-book' && book.version > 2) throw new NewerBookError();
   if (book?.format !== 'copper-book' || book.version !== 2) {
     throw new Error("This doesn't look like a Copper shared book.");
@@ -164,6 +172,7 @@ export function decodeBook(book: BookFile): ChangeRow[] {
       const cl = unpack(c.cl, n);
       const seq = unpack(c.seq, n);
       for (let j = 0; j < n; j++) {
+        if (j % SLICE === SLICE - 1) await breathe();
         const raw = c.v[j];
         const blob = isBlobValue(raw);
         out.push({
@@ -201,19 +210,27 @@ export interface BookDiff {
 // Compare local state with the book's. Merging only the cells that differ keeps a
 // routine pull (a partner added one entry) to a handful of CRDT inserts instead
 // of re-merging the whole book.
-export function diffBook(local: ChangeRow[], remote: ChangeRow[]): BookDiff {
+export async function diffBook(local: ChangeRow[], remote: ChangeRow[]): Promise<BookDiff> {
+  let n = 0;
   const localSig = new Map<string, string>();
-  for (const r of local) localSig.set(cellKey(r), cellSig(r));
+  for (const r of local) {
+    if (++n % SLICE === 0) await breathe();
+    localSig.set(cellKey(r), cellSig(r));
+  }
   const remoteSig = new Map<string, string>();
   const toApply: ChangeRow[] = [];
   for (const r of remote) {
+    if (++n % SLICE === 0) await breathe();
     const k = cellKey(r);
     const sig = cellSig(r);
     remoteSig.set(k, sig);
     if (localSig.get(k) !== sig) toApply.push(r);
   }
   let localAhead = 0;
-  for (const [k, sig] of localSig) if (remoteSig.get(k) !== sig) localAhead++;
+  for (const [k, sig] of localSig) {
+    if (++n % SLICE === 0) await breathe();
+    if (remoteSig.get(k) !== sig) localAhead++;
+  }
   return { toApply, localAhead };
 }
 
@@ -231,16 +248,19 @@ const older = (a: ChangeRow, b: ChangeRow) => a.cl < b.cl || (a.cl === b.cl && a
  * lost (two devices uploading at the same moment) — and the device must
  * compare its whole state with the book to put it back.
  */
-export function bookRegressed(prev: ChangeRow[], next: ChangeRow[]): boolean {
+export async function bookRegressed(prev: ChangeRow[], next: ChangeRow[]): Promise<boolean> {
   const cells = new Map<string, ChangeRow>();
   const rows = new Map<string, number>();
+  let n = 0;
   for (const r of next) {
+    if (++n % SLICE === 0) await breathe();
     cells.set(cellKey(r), r);
     if (r.cid === SENTINEL) rows.set(rowKey(r), r.cl);
   }
   for (const p of prev) {
-    const n = cells.get(cellKey(p));
-    if (n ? older(n, p) : (rows.get(rowKey(p)) ?? 0) <= p.cl) return true;
+    if (++n % SLICE === 0) await breathe();
+    const c = cells.get(cellKey(p));
+    if (c ? older(c, p) : (rows.get(rowKey(p)) ?? 0) <= p.cl) return true;
   }
   return false;
 }
@@ -251,19 +271,26 @@ export function bookRegressed(prev: ChangeRow[], next: ChangeRow[]): boolean {
  * row was deleted or brought back, the base's column cells from its earlier
  * life are dropped, as cr-sqlite drops them locally.
  */
-export function overlayBook(base: ChangeRow[], changes: ChangeRow[]): ChangeRow[] {
+export async function overlayBook(base: ChangeRow[], changes: ChangeRow[]): Promise<ChangeRow[]> {
   const cells = new Map<string, ChangeRow>();
-  for (const r of base) cells.set(cellKey(r), r);
+  let n = 0;
+  for (const r of base) {
+    if (++n % SLICE === 0) await breathe();
+    cells.set(cellKey(r), r);
+  }
   const rowCl = new Map<string, number>();
   for (const r of changes) {
     cells.set(cellKey(r), r);
     if (r.cid === SENTINEL) rowCl.set(rowKey(r), r.cl);
   }
   if (rowCl.size === 0) return [...cells.values()];
-  return [...cells.values()].filter((r) => {
+  const out: ChangeRow[] = [];
+  for (const r of cells.values()) {
+    if (++n % SLICE === 0) await breathe();
     const cl = rowCl.get(rowKey(r));
-    return cl === undefined || r.cid === SENTINEL || r.cl >= cl;
-  });
+    if (cl === undefined || r.cid === SENTINEL || r.cl >= cl) out.push(r);
+  }
+  return out;
 }
 
 /** Distinct site ids (hex) that have written cells in the book. */
@@ -330,9 +357,9 @@ export function unpackPk(b64: string): unknown[] {
 // file picked from disk. A row is live when its cells' causal length is odd; a
 // deleted row's sentinel ('-1') carries an even one. `pkColumns` names each
 // table's primary-key columns in key order (read from the local schema).
-export function bookToBackup(book: BookFile, pkColumns: Record<string, string[]>): BackupFile {
+export async function bookToBackup(book: BookFile, pkColumns: Record<string, string[]>): Promise<BackupFile> {
   const rowsByTable = new Map<string, Map<string, { cl: number; row: Record<string, unknown> }>>();
-  for (const cell of decodeBook(book)) {
+  for (const cell of await decodeBook(book)) {
     let rows = rowsByTable.get(cell.table);
     if (!rows) rowsByTable.set(cell.table, (rows = new Map()));
     let entry = rows.get(cell.pk);

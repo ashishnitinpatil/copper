@@ -31,11 +31,33 @@ class DriveError extends Error {
   }
 }
 
+// A request that never answers (a phone moving between Wi-Fi and mobile data,
+// say) would hold a sync, and every sync after it, on "Syncing" for good. Give
+// up instead; the sync tries again shortly. The book itself (a few MB, up or
+// down) gets much longer: on a slow connection a healthy transfer must finish.
+const REQUEST_TIMEOUT_MS = 30_000;
+const TRANSFER_TIMEOUT_MS = 10 * 60_000;
+
 async function driveFetch(token: string, path: string, init: RequestInit = {}): Promise<Response> {
   const url = path.startsWith('http') ? path : `${DRIVE_API}${path}`;
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${token}`);
-  const res = await fetch(url, { ...init, headers });
+  const transfer = url.startsWith(DRIVE_UPLOAD) || url.includes('alt=media');
+  const abort = new AbortController();
+  const timer = setTimeout(
+    () => abort.abort(new DOMException('Google Drive didn’t answer in time.', 'TimeoutError')),
+    transfer ? TRANSFER_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
+  );
+  // Covers reading the body too: downloadBytes streams it after this returns.
+  init.signal?.addEventListener('abort', () => abort.abort(init.signal!.reason));
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, headers, signal: abort.signal });
+  } catch (e) {
+    clearTimeout(timer);
+    throw e;
+  }
+  if (!transfer) clearTimeout(timer);
   if (!res.ok) {
     const body = await res.text().catch(() => '');
     throw new DriveError(`Drive ${res.status}: ${body.slice(0, 200)}`, res.status);
@@ -273,8 +295,8 @@ export function describeSyncError(e: unknown): string {
       'you again (then choose it below).'
     );
   }
-  if (isNetworkError(e)) {
-    return "Couldn't reach Google Drive. Check your connection and try again.";
+  if (isNetworkError(e) || (e instanceof DOMException && e.name === 'TimeoutError')) {
+    return "Couldn't reach Google Drive. Your changes are safe on this device, and Copper tries again by itself every few minutes — or try now once your connection's better.";
   }
   return raw || 'Sync failed';
 }
@@ -294,7 +316,7 @@ function isNetworkError(e: unknown): boolean {
  */
 export function isTransientSyncError(e: unknown): boolean {
   if (isNetworkError(e)) return true;
-  if (e instanceof DOMException && e.name === 'AbortError') return true;
+  if (e instanceof DOMException && (e.name === 'AbortError' || e.name === 'TimeoutError')) return true;
   if (!(e instanceof DriveError)) return false;
   return e.status === 429 || e.status >= 500 || (e.status === 403 && /rate ?limit/i.test(e.message));
 }

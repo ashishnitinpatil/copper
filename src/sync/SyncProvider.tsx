@@ -64,6 +64,9 @@ interface SyncContextValue {
   bookMissing: boolean;
   // True when the book holds columns from a newer Copper — reload to update.
   newerBook: boolean;
+  // True when the last sync couldn't reach Google Drive, even after trying again
+  // quietly. Sync carries on trying by itself; the person can also try now.
+  connectionLost: boolean;
   // Set when this device's first sync found a book this account already has:
   // sync pauses until the person picks Start fresh or Merge for it.
   foundBookId: string | null;
@@ -122,6 +125,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [mergePending, setMergePending] = useState(false);
   const [lastResult, setLastResult] = useState<SyncResult | null>(null);
   const [progress, setProgress] = useState<SyncProgress | null>(null);
+  const [connectionLost, setConnectionLost] = useState(false);
   // A long sync (a big pull, a full compare) stops when a phone's screen sleeps.
   useWakeLock(progress !== null);
   const [error, setError] = useState<string | null>(null);
@@ -258,6 +262,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         }
         setLastResult(result);
         quietFailures.current = 0;
+        setConnectionLost(false);
         setStatus('idle');
         setBookReplaced(false);
         setBookMissing(false);
@@ -287,6 +292,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         setBookMissing(isBookMissingError(e));
         setNewerBook(e instanceof NewerBookError);
         setFoundBookId(e instanceof BookFoundError ? e.bookId : null);
+        setConnectionLost(isTransientSyncError(e));
         setStatus('error');
         lastErrorAt.current = Date.now();
       } finally {
@@ -445,6 +451,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         bookReplaced,
         bookMissing,
         newerBook,
+        connectionLost,
         foundBookId,
         bookId,
         appFolderId,

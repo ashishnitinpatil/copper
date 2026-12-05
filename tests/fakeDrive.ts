@@ -23,6 +23,10 @@ export class FakeDrive {
   calls: string[] = [];
   /** Holds each download this long: a slow connection, to watch a sync in progress. */
   downloadDelayMs = 0;
+  /** Requests of these kinds ('meta', 'download', …) never get an answer: a stalled connection. */
+  stalled = new Set<string>();
+  /** Every request fails at once, as with no connection. */
+  offline = false;
 
   async install(target: BrowserContext | Page): Promise<void> {
     await target.route(/https:\/\/www\.googleapis\.com\/(upload\/)?drive\/v3\/.*/, (route) => this.handle(route));
@@ -75,6 +79,7 @@ export class FakeDrive {
   }
 
   private async handle(route: Route): Promise<void> {
+    if (this.offline) return route.abort('internetdisconnected');
     const req = route.request();
     const url = new URL(req.url());
     const method = req.method();
@@ -131,6 +136,7 @@ export class FakeDrive {
       return route.fulfill({ status: 200, contentType: f.mimeType, body: f.bytes, headers: { 'Content-Length': String(f.bytes.length) } });
     }
     this.calls.push('meta');
+    if (this.stalled.has('meta')) return new Promise<void>(() => {});
     return json(this.meta(f));
   }
 }

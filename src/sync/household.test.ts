@@ -224,7 +224,7 @@ function makeDevice(siteHex: string, account = 'a'): Device {
       async execO(sql: string, params?: unknown[]) {
         if (sql.includes('count(*)')) {
           const since = Number(params?.[0] ?? 0);
-          const own = sql.includes('crsql_site_id()');
+          const own = sql.includes('site_id = 0');
           return [{ n: [...d.cells.values()].filter((c) => c.db_version > since && (!own || c.site_id === d.siteB64)).length }];
         }
         if (sql.includes('sqlite_master')) return [{ name: 'cells__crsql_clock' }];
@@ -466,7 +466,7 @@ describe('single-file sync', () => {
     edit(a, 't3', 'note', 'A edit');
     h.cur = a;
     const { encodeBook, gzipJson } = await import('./bookFile');
-    book().bytes = await gzipJson(encodeBook([...a.cells.values()], 'aa', a.db.meta.get(SYNC_KEYS.BOOK_GENERATION)));
+    book().bytes = await gzipJson(await encodeBook([...a.cells.values()], 'aa', a.db.meta.get(SYNC_KEYS.BOOK_GENERATION)));
     book().version++;
     expect((await bookCells()).some((c) => c.val === 'B edit')).toBe(false);
     expect(bWrite).toBeTruthy();

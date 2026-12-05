@@ -90,7 +90,7 @@ const textPk = (s: string) => b64([1, (1 << 3) | 3, s.length, ...Array.from(s, (
 
 async function seedBook(): Promise<string> {
   const bytes = await gzipJson(
-    encodeBook(
+    await encodeBook(
       [
         {
           table: 'accounts',

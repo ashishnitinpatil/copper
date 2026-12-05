@@ -143,5 +143,5 @@ async function primaryKeyColumns(db: DB): Promise<Record<string, string[]>> {
 export async function readDriveBackup(db: DB, token: string, snap: DriveSnapshot): Promise<BackupFile> {
   const book = await gunzipJson<BookFile>(await downloadBytes(token, snap.id));
   // Validate through the same checks as a file picked from disk.
-  return parseBackup(JSON.stringify(bookToBackup(book, await primaryKeyColumns(db))));
+  return parseBackup(JSON.stringify(await bookToBackup(book, await primaryKeyColumns(db))));
 }

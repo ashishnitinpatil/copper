@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { PauseCircle } from 'lucide-react';
+import { PauseCircle, WifiOff } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { useFreshToken } from '@/auth/useFreshToken';
 import { useSync } from './SyncProvider';
@@ -34,6 +34,32 @@ export function SyncPausedBanner() {
           : waitingOnSignIn
             ? 'Your latest changes are saved on this device but haven’t reached Google Drive yet — your Google sign-in has expired.'
             : null;
+  // Can't reach Drive (offline, a bad connection): not paused, just waiting.
+  if (!message && sync.connectionLost && sync.status !== 'signed-out') {
+    const trying = sync.status === 'syncing';
+    return (
+      <div
+        className="mx-auto mb-4 flex max-w-6xl flex-col gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning sm:flex-row sm:items-center sm:justify-between"
+        role="status"
+      >
+        <div className="flex items-start gap-2">
+          <WifiOff className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            <span className="font-medium">Not synced yet.</span> Copper couldn’t reach Google Drive. Your changes are
+            safe on this device, and it tries again by itself every few minutes.
+          </span>
+        </div>
+        <button
+          type="button"
+          className="self-start rounded border border-warning/50 px-2.5 py-1 text-xs font-medium hover:bg-warning/20 disabled:opacity-50 sm:shrink-0 sm:self-auto"
+          disabled={trying}
+          onClick={() => void sync.triggerSync('manual')}
+        >
+          {trying ? 'Trying…' : 'Try now'}
+        </button>
+      </div>
+    );
+  }
   if (!message) return null;
 
   const button =
