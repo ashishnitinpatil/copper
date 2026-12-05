@@ -367,8 +367,12 @@ function FlagCard({ flag, onDismiss, onResolveDuplicate }: FlagCardProps) {
       {flag.reason === 'duplicate' && flag.related_tx_amount != null && (
         <div className="mt-2 flex items-center gap-3 rounded-lg border border-dashed border-slate-700 bg-slate-900/40 p-3">
           <span className="text-sm text-slate-500">vs</span>
+          <Glyph icon={flag.related_tx_category_icon} className="h-4 w-4 text-slate-400" />
           <div className="flex-1">
             <div className="text-sm text-slate-300">
+              {flag.related_tx_category_name ?? 'Uncategorized'} · {flag.related_tx_account_name}
+            </div>
+            <div className="text-xs text-slate-500">
               {formatHumanDate(flag.related_tx_date!)}
               {flag.related_tx_note ? ` · ${flag.related_tx_note}` : ''}
             </div>

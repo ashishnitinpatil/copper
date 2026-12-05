@@ -26,6 +26,8 @@ test.describe('Review queue', () => {
 
     await expect(page.getByText('Possible duplicate')).toBeVisible();
     await expect(page.getByText(/transaction.* to review/)).toBeVisible();
+    // Both entries of the pair show their category and account, to tell them apart.
+    await expect(page.getByText(/^Groceries · /)).toHaveCount(2);
 
     // Resolve it; the queue empties to the "All clear" state.
     await page.getByRole('button', { name: 'Dismiss' }).first().click();

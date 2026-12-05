@@ -14,6 +14,9 @@ export interface ReviewFlagWithTx extends ReviewFlag {
   related_tx_amount: number | null;
   related_tx_note: string | null;
   related_tx_date: string | null;
+  related_tx_category_name: string | null;
+  related_tx_category_icon: string | null;
+  related_tx_account_name: string | null;
 }
 
 export async function listOpenFlags(db: DB): Promise<ReviewFlagWithTx[]> {
@@ -22,12 +25,16 @@ export async function listOpenFlags(db: DB): Promise<ReviewFlagWithTx[]> {
             t.amount_minor AS tx_amount, t.note AS tx_note, t.occurred_on AS tx_date,
             c.name AS tx_category_name, c.icon AS tx_category_icon,
             a.name AS tx_account_name,
-            r.amount_minor AS related_tx_amount, r.note AS related_tx_note, r.occurred_on AS related_tx_date
+            r.amount_minor AS related_tx_amount, r.note AS related_tx_note, r.occurred_on AS related_tx_date,
+            rc.name AS related_tx_category_name, rc.icon AS related_tx_category_icon,
+            ra.name AS related_tx_account_name
      FROM review_flags f
      JOIN transactions t ON t.id = f.transaction_id
      LEFT JOIN categories c ON c.id = t.category_id
      LEFT JOIN accounts a ON a.id = t.account_id
      LEFT JOIN transactions r ON r.id = f.related_transaction_id
+     LEFT JOIN categories rc ON rc.id = r.category_id
+     LEFT JOIN accounts ra ON ra.id = r.account_id
      WHERE f.status = 'open'
      ORDER BY f.score DESC, f.created_at DESC`,
   );
