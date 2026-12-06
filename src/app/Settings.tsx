@@ -889,7 +889,9 @@ function SyncSection() {
               <Button size="sm" variant="secondary" onClick={sync.stopSync}>
                 Stop syncing
               </Button>
-            ) : (
+            ) : needsReconnect ? null : (
+              // With the sign-in expired, Sync now could only fail quietly: the
+              // Reconnect just above is what helps.
               <Button size="sm" onClick={() => sync.triggerSync('manual')}>
                 Sync now
               </Button>

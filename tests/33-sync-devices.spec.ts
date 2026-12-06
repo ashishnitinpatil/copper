@@ -340,3 +340,20 @@ test('two devices editing the same entry end up agreeing on one version', async 
   expect(onA[0][1]).toBe(-999);
   await ctx.close();
 });
+
+test('with the Google sign-in expired, Settings offers Reconnect, not a Sync now that can’t work', async ({ page }) => {
+  const drive = new FakeDrive();
+  await startedBook(page, drive);
+  // The sign-in runs out (they last about an hour).
+  await page.evaluate(() => {
+    const key = 'expense-tracker.auth.identities';
+    const ids = JSON.parse(localStorage.getItem(key)!);
+    ids.google.expiresAt = Date.now() - 60_000;
+    localStorage.setItem(key, JSON.stringify(ids));
+  });
+  await page.goto('/settings');
+  await ready(page);
+  await expect(page.getByText('Your Google sign-in has expired')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reconnect' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sync now' })).toHaveCount(0);
+});
