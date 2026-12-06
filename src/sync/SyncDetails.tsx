@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSync } from './SyncProvider';
-import { readSyncLog, wasCutShort, type SyncAttempt } from './syncLog';
+import { isRunningHere, readSyncLog, wasCutShort, type SyncAttempt } from './syncLog';
 
 const REASON: Record<string, string> = {
   manual: 'You asked',
@@ -25,7 +25,7 @@ const secs = (ms: number) => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
 function outcome(a: SyncAttempt): string {
   if (wasCutShort(a)) return 'Didn’t finish — the app was closed or reloaded';
   return {
-    running: 'Running…',
+    running: isRunningHere(a) ? 'Running…' : 'Not finished — cut short, or running in another tab',
     done: `Done in ${secs(a.ms ?? 0)}`,
     stopped: `Stopped after ${secs(a.ms ?? 0)}`,
     retrying: `Failed after ${secs(a.ms ?? 0)}, trying again`,

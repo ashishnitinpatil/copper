@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { logSyncStart, readSyncLog, wasCutShort } from './syncLog';
+import { isRunningHere, logSyncStart, readSyncLog, wasCutShort } from './syncLog';
 
 const store = new Map<string, string>();
 globalThis.localStorage = {
@@ -36,11 +36,24 @@ describe('sync log', () => {
   it('is written as it goes, so a sync cut short still shows where it got to', () => {
     const at = Date.now() - 60 * 60_000;
     logSyncStart('visible', () => at).step('apply');
-    const [cut] = readSyncLog();
+    // The page reloaded: what runs now is a new attempt, and the old one is left behind.
+    logSyncStart('timer');
+    const [, cut] = readSyncLog();
     expect(cut.outcome).toBe('running');
     expect(cut.steps.map((s) => s.stage)).toEqual(['apply']);
     expect(wasCutShort(cut)).toBe(true);
     expect(wasCutShort({ ...cut, at: Date.now() })).toBe(false);
+  });
+
+  it('calls a sync running only in the tab that runs it', () => {
+    // Left "running" by a tab that's gone (or another tab's).
+    logSyncStart('timer', () => 1_000).step('download');
+    const mine = logSyncStart('manual', () => 2_000);
+    const [here, other] = readSyncLog();
+    expect(isRunningHere(here)).toBe(true);
+    expect(isRunningHere(other)).toBe(false);
+    mine.end('done');
+    expect(isRunningHere(readSyncLog()[0])).toBe(false);
   });
 
   it('keeps the last 20', () => {

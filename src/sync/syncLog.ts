@@ -39,9 +39,19 @@ function save(list: SyncAttempt[]) {
   }
 }
 
+// The sync this tab is running, if any: the only "running" attempt known to be
+// alive. Others are another tab's, or were cut short.
+let runningHere: number | null = null;
+
+/** Whether this tab is running this attempt right now. */
+export function isRunningHere(a: SyncAttempt): boolean {
+  return a.outcome === 'running' && a.at === runningHere;
+}
+
 /** Records a sync starting; the returned functions note its steps and its end. */
 export function logSyncStart(reason: string, now = Date.now) {
   const attempt: SyncAttempt = { at: now(), reason, steps: [], outcome: 'running' };
+  runningHere = attempt.at;
   save([attempt, ...readSyncLog()]);
   // In place: another tab may have logged a sync of its own since.
   const update = () => {
@@ -58,6 +68,7 @@ export function logSyncStart(reason: string, now = Date.now) {
     end(outcome: Exclude<SyncOutcome, 'running'>, error?: string) {
       attempt.outcome = outcome;
       attempt.ms = now() - attempt.at;
+      if (runningHere === attempt.at) runningHere = null;
       if (error) attempt.error = error;
       update();
     },
@@ -69,5 +80,5 @@ const GONE_MS = 15 * 60_000;
 
 /** Still running, or cut short (the app closed or reloaded mid-sync)? */
 export function wasCutShort(a: SyncAttempt, now = Date.now()): boolean {
-  return a.outcome === 'running' && now - a.at > GONE_MS;
+  return a.outcome === 'running' && a.at !== runningHere && now - a.at > GONE_MS;
 }
