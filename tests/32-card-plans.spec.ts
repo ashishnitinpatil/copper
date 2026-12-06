@@ -149,6 +149,12 @@ test.describe('Card instalment plans', () => {
     await expect(dialog.getByText(/₹123\.31 a month/)).toBeVisible();
     await dialog.getByRole('button', { name: 'Start plan' }).click();
     await expect(dialog.getByText('Instalments · 0 of 48 billed')).toBeVisible();
+    // Deleting the transfer would end the plan: asked once first.
+    await dialog.getByRole('button', { name: 'Delete transfer' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Deleting it ends the plan');
+    await expect(dialog.getByRole('button', { name: 'Delete anyway' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
 
     // After the 3 Dec statement: its interest (0.89% of 4,800) and the fee are on the card.
     await page.clock.setFixedTime(new Date('2026-12-10T09:00:00'));
@@ -175,6 +181,10 @@ test.describe('Card instalment plans', () => {
     await dialog.getByRole('button', { name: 'Settle', exact: true }).click();
     await expect(dialog.getByText('Instalments · settled')).toBeVisible();
     expect(await appSql(page, "SELECT amount_minor FROM transactions WHERE id LIKE 'plan:%:settle'")).toEqual([[-5000]]);
+    // Settled, nothing is left to bill: deleting needs no warning.
+    await dialog.getByRole('button', { name: 'Delete transfer' }).click();
+    await expect(dialog).toBeHidden();
+    expect(await appSql(page, "SELECT count(*) FROM transactions WHERE id IN ('loanOut', 'loanIn')")).toEqual([[0]]);
   });
 
   test('a flat plan: all the interest goes on the card at the start, as the bank books it', async ({ page }) => {
@@ -276,5 +286,18 @@ test.describe('Card instalment plans', () => {
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toBeHidden();
     await expect.poll(plan).toEqual([[400_000, '2026-11-03']]);
+
+    // Deleting it says first that the plan ends with it; Cancel keeps both.
+    await page.locator('main li', { hasText: 'Laptop' }).click();
+    await dialog.getByRole('button', { name: 'Delete' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Deleting it ends the plan');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.locator('main li', { hasText: 'Laptop' }).click();
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Delete' }).click();
+    await dialog.getByRole('button', { name: 'Delete anyway' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('main li', { hasText: 'Laptop' })).toHaveCount(0);
   });
 });

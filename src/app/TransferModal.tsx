@@ -1,4 +1,4 @@
-import { InstalmentPlanSection } from './InstalmentPlanSection';
+import { InstalmentPlanSection, usePlanDeleteWarning } from './InstalmentPlanSection';
 import { useEffect, useMemo, useState } from 'react';
 import { DateField } from '@/components/ui/DateField';
 import { accountOptions } from '@/components/accountOptions';
@@ -64,6 +64,7 @@ export function TransferModal({ open, accounts, onClose, transferId, draft, onCr
   // The saved transfer's leg on the paying account (a card's, for a loan on the card).
   const [savedFrom, setSavedFrom] = useState<{ id: string; account: string; amount: number; date: string } | null>(null);
   const editing = !!transferId;
+  const planWarning = usePlanDeleteWarning(open && editing && loadedFor === transferId ? savedFrom?.id : undefined);
 
   useEffect(() => {
     if (!open) return;
@@ -160,6 +161,7 @@ export function TransferModal({ open, accounts, onClose, transferId, draft, onCr
 
   const handleDelete = async () => {
     if (!transferId) return;
+    if (planWarning.holdDelete()) return;
     setSubmitting(true);
     try {
       await deleteTransaction(db, transferId);
@@ -236,10 +238,11 @@ export function TransferModal({ open, accounts, onClose, transferId, draft, onCr
               <InstalmentPlanSection card={card} transactionId={savedFrom!.id} amount={savedFrom!.amount} date={savedFrom!.date} />
             );
           })()}
+          {planWarning.warning}
           <div className="flex items-center justify-between gap-2 pt-2">
             {editing ? (
               <Button variant="danger" onClick={handleDelete} disabled={submitting}>
-                Delete transfer
+                {planWarning.confirming ? 'Delete anyway' : 'Delete transfer'}
               </Button>
             ) : (
               <span />

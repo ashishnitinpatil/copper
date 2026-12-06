@@ -52,6 +52,41 @@ function paymentsText(terms: Parameters<typeof planSchedule>[0], statementDay: n
 }
 
 /**
+ * Deleting an entry ends its instalment plan too (interest and fees already
+ * added stay), so the edit dialogs ask once first. `entryId` is the entry while
+ * its dialog is open (undefined when closed), so each opening asks afresh.
+ */
+export function usePlanDeleteWarning(entryId: string | undefined) {
+  const plan = useQuery(
+    useCallback((d) => (entryId ? getPlanForTransaction(d, entryId) : Promise.resolve(null)), [entryId]),
+    { deps: ['card_plans'] },
+  ).data;
+  const [confirming, setConfirming] = useState(false);
+  const [askedFor, setAskedFor] = useState(entryId);
+  if (askedFor !== entryId) {
+    setAskedFor(entryId);
+    setConfirming(false);
+  }
+  // A settled plan has nothing left to bill: nothing to warn about.
+  const live = plan && !plan.settled_on ? plan : null;
+  return {
+    /** True when this delete should only show the warning. */
+    holdDelete: () => {
+      if (!live || confirming) return false;
+      setConfirming(true);
+      return true;
+    },
+    confirming,
+    warning: confirming && live && (
+      <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
+        This entry is being paid in instalments. Deleting it ends the plan: what’s left stops showing on{' '}
+        {live.card_name}’s bills. Interest and fees already added stay as entries.
+      </p>
+    ),
+  };
+}
+
+/**
  * On a card entry's edit dialog: pay it back in monthly instalments (an EPP, or
  * a loan on the card), and later see how far along it is, change it, or settle
  * the rest early.

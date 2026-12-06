@@ -37,7 +37,7 @@ import {
 } from '@/db/queries/tags';
 import { TagChip, TagPicker } from '@/components/ui/TagPicker';
 import { EntityHistory } from './Activity';
-import { InstalmentPlanSection } from './InstalmentPlanSection';
+import { InstalmentPlanSection, usePlanDeleteWarning } from './InstalmentPlanSection';
 import { TransferModal } from './TransferModal';
 import { NoteSuggestions, usePastNotes } from '@/components/NoteSuggestions';
 import { suggestNotes } from '@/lib/noteSuggestions';
@@ -951,6 +951,7 @@ function EditTransactionModal({ open, existing, accounts, categories, tags, onCl
   });
   const [tagIds, setTagIds] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
+  const planWarning = usePlanDeleteWarning(open ? existing?.id : undefined);
   const pastNotes = usePastNotes(form.kind, open);
   const noteSuggestions = useMemo(() => suggestNotes(pastNotes.data ?? [], form.note), [pastNotes.data, form.note]);
 
@@ -1014,6 +1015,7 @@ function EditTransactionModal({ open, existing, accounts, categories, tags, onCl
   };
 
   const handleDelete = async () => {
+    if (planWarning.holdDelete()) return;
     setSubmitting(true);
     try {
       await deleteTransaction(db, existing.id);
@@ -1096,9 +1098,10 @@ function EditTransactionModal({ open, existing, accounts, categories, tags, onCl
             />
           );
         })()}
+        {planWarning.warning}
         <div className="flex items-center justify-between gap-2 pt-2">
           <Button variant="danger" size="sm" onClick={handleDelete} disabled={submitting}>
-            Delete
+            {planWarning.confirming ? 'Delete anyway' : 'Delete'}
           </Button>
           <div className="flex items-center gap-2">
             <Button variant="ghost" onClick={onClose}>

@@ -22,6 +22,14 @@ const RELEASES: Release[] = [
           'Upcoming in Transactions no longer lists card bills: a bill pays for entries already there. Bills stay in Cashflow and on the card.',
         ],
       },
+      {
+        title: 'UI fixes',
+        items: [
+          'Deleting an entry or transfer that’s being paid in instalments asks first, since it ends the plan.',
+          'With the Google sign-in expired, Settings shows only Reconnect, not a Sync now that couldn’t work.',
+          'Sync details says “Running…” only for the sync this tab is running; one left unfinished elsewhere says so.',
+        ],
+      },
     ],
   },
   {
