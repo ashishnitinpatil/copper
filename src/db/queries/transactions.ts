@@ -2,7 +2,7 @@ import type { DB } from '../wasm';
 import type { AccountType, Transaction, TransactionKind } from '../types';
 import { uuid } from '../uuid';
 import { nowIso, toDateString } from '@/lib/dates';
-import { logCreate, logUpdate, logDelete, newBatchId, snapshotEntity } from '../changeLog';
+import { logCreate, logCreateSnapshot, logUpdate, logDelete, newBatchId, snapshotEntity } from '../changeLog';
 import { fuzzyScore } from '@/lib/fuzzy';
 import { parseAmount, getCurrency } from '@/lib/money';
 import type { PastNote } from '@/lib/noteSuggestions';
@@ -118,27 +118,37 @@ export interface TransactionFilter {
   offset?: number;
 }
 
+// A just-written entry, read inside the write, for its Activity line.
+async function snapshotIn(tx: Parameters<Parameters<DB['tx']>[0]>[0], id: string): Promise<Record<string, unknown>> {
+  const [row] = await tx.execO<Record<string, unknown>>('SELECT * FROM transactions WHERE id = ?', [id]);
+  return row;
+}
+
 export async function createTransaction(db: DB, input: TransactionInput): Promise<string> {
   const id = uuid();
   const signedAmount = input.kind === 'expense' ? -Math.abs(input.amount_minor) : Math.abs(input.amount_minor);
-  await db.exec(
-    `INSERT INTO transactions (
-      id, account_id, category_id, amount_minor, kind,
-      occurred_on, note, recurring_id, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      id,
-      input.account_id,
-      input.category_id,
-      input.kind === 'transfer' ? input.amount_minor : signedAmount,
-      input.kind,
-      input.occurred_on ?? toDateString(),
-      input.note ?? null,
-      input.recurring_id ?? null,
-      nowIso(),
-    ],
-  );
-  await logCreate(db, 'transaction', id);
+  // The entry and its Activity line in one write: saved the moment it's in,
+  // not after whatever the new entry made the open pages re-read.
+  await db.tx(async (tx) => {
+    await tx.exec(
+      `INSERT INTO transactions (
+        id, account_id, category_id, amount_minor, kind,
+        occurred_on, note, recurring_id, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        input.account_id,
+        input.category_id,
+        input.kind === 'transfer' ? input.amount_minor : signedAmount,
+        input.kind,
+        input.occurred_on ?? toDateString(),
+        input.note ?? null,
+        input.recurring_id ?? null,
+        nowIso(),
+      ],
+    );
+    await logCreateSnapshot(db, 'transaction', id, await snapshotIn(tx, id), { exec: tx });
+  });
   return id;
 }
 
@@ -541,12 +551,11 @@ export async function createTransfer(db: DB, input: TransferInput): Promise<[str
        VALUES (?, ?, NULL, ?, 'transfer', ?, ?, ?, ?)`,
       [toId, input.to_account_id, toAmount, fromId, occurred, input.note ?? null, now],
     );
+    // Both legs share one batch so the UI can show them as a single transfer.
+    const log = { exec: tx, batchId: newBatchId(), source: 'transfer' };
+    await logCreateSnapshot(db, 'transaction', fromId, await snapshotIn(tx, fromId), log);
+    await logCreateSnapshot(db, 'transaction', toId, await snapshotIn(tx, toId), log);
   });
-
-  // Both legs share one batch so the UI can show them as a single transfer.
-  const batchId = newBatchId();
-  await logCreate(db, 'transaction', fromId, { batchId, source: 'transfer' });
-  await logCreate(db, 'transaction', toId, { batchId, source: 'transfer' });
 
   return [fromId, toId];
 }
