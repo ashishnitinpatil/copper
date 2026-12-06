@@ -17,6 +17,14 @@ const RELEASES: Release[] = [
     date: '6 December 2026',
     groups: [
       {
+        title: 'Faster',
+        items: [
+          'Saving an entry is instant, even straight after opening Copper. The first save used to wait a second or two behind the page loading.',
+          'Transactions opens with its list straight away, and coming back to it with nothing changed shows the page at once without loading it again.',
+          'Each page loads what you see first, then its totals and what’s coming up.',
+        ],
+      },
+      {
         title: 'Upcoming',
         items: [
           'Upcoming in Transactions no longer lists card bills: a bill pays for entries already there. Bills stay in Cashflow and on the card.',

@@ -15,7 +15,8 @@ import { InfoHint } from '@/components/ui/InfoHint';
 import { Modal } from '@/components/ui/Modal';
 import { CategoryCoin } from '@/components/ui/CategoryCoin';
 import { useDB } from '@/db/DBProvider';
-import { useQuery } from '@/db/useQuery';
+import { prefetchQuery, useQuery } from '@/db/useQuery';
+import type { DB } from '@/db/wasm';
 import { getAccountFlows, getDailyBalances, listAccounts } from '@/db/queries/accounts';
 import { categoryPaths, listCategories } from '@/db/queries/categories';
 import {
@@ -63,6 +64,21 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
 
 
 const PAGE_SIZE = 50;
+
+// What the list's remembered results are filed under: the filters, the day (the
+// list splits past from upcoming at today) and, for a search, the currency it
+// ranks amounts in.
+const listCacheKey = (filterKey: string, today: string, searchCurrency: string) =>
+  `tx:${filterKey}:${today}:${searchCurrency}`;
+
+/** Reads the unfiltered list ahead of time, so Transactions opens with it. */
+export function warmTransactionsPage(db: DB) {
+  const key = listCacheKey(filterKeyOf(NO_FILTERS, ''), toDateString(), '');
+  prefetchQuery(db, `past:${PAGE_SIZE}:${key}`, (d) => listTransactions(d, { dateTo: toDateString(), limit: PAGE_SIZE + 1 }));
+  prefetchQuery(db, `upcoming:${key}`, (d) =>
+    listTransactions(d, { dateFrom: toDateString(addDays(new Date(), 1)), limit: UPCOMING_LIMIT }),
+  );
+}
 /** Scheduled entries all show at once (folded); this only guards against runaway rules. */
 const UPCOMING_LIMIT = 2000;
 
@@ -87,6 +103,8 @@ const FILTER_PARAMS: Record<keyof Filters, string> = {
   search: 'q',
 };
 const NO_FILTERS: Filters = { accountId: '', categoryId: '', tagId: '', kind: '', dateFrom: '', dateTo: '', search: '' };
+const filterKeyOf = (f: Filters, search: string) =>
+  JSON.stringify([f.accountId, f.categoryId, f.tagId, f.kind, f.dateFrom, f.dateTo, search]);
 const filtersFrom = (params: URLSearchParams): Filters =>
   Object.fromEntries(
     Object.entries(FILTER_PARAMS).map(([key, param]) => [key, params.get(param) ?? '']),
@@ -136,12 +154,21 @@ export function Transactions() {
     }
   };
   const db = useDB();
-  const accountsQuery = useQuery(useCallback((db) => listAccounts(db, false), []), { deps: ['accounts'] });
+  // Results are remembered (cacheKey), so coming back shows the page at once
+  // while it refreshes.
+  const accountsQuery = useQuery(useCallback((db) => listAccounts(db, false), []), {
+    deps: ['accounts'],
+    cacheKey: 'accounts',
+  });
   const categoriesQuery = useQuery(useCallback((db) => listCategories(db, false), []), {
     deps: ['categories'],
+    cacheKey: 'categories',
   });
-  const tagsQuery = useQuery<Tag[]>(useCallback((db) => listTags(db, false), []), { deps: ['tags'] });
-  const linksQuery = useQuery(useCallback((db) => listTxTagLinks(db), []), { deps: ['transaction_tags'] });
+  const tagsQuery = useQuery<Tag[]>(useCallback((db) => listTags(db, false), []), { deps: ['tags'], cacheKey: 'tags' });
+  const linksQuery = useQuery(useCallback((db) => listTxTagLinks(db), []), {
+    deps: ['transaction_tags'],
+    cacheKey: 'tag-links',
+  });
 
   const tagsById = useMemo(
     () => new Map((tagsQuery.data ?? []).map((t) => [t.id, t])),
@@ -150,6 +177,8 @@ export function Transactions() {
   // Entries paid in instalments on a card say how far along they are.
   const plansQuery = useQuery(useCallback((db) => listCardPlans(db), []), {
     deps: ['card_plans', 'transactions', 'accounts'],
+    cacheKey: 'card-plans',
+    priority: 'later',
   });
   const planLabelByTx = useMemo(() => {
     const today = toDateString();
@@ -212,7 +241,7 @@ export function Transactions() {
   const tomorrow = toDateString(addDays(new Date(), 1));
   // Past entries come a page at a time; "Load more" asks for another page.
   const [pageLimit, setPageLimit] = useState(PAGE_SIZE);
-  const filterKey = JSON.stringify([filters.accountId, filters.categoryId, filters.tagId, filters.kind, filters.dateFrom, filters.dateTo, debouncedSearch]);
+  const filterKey = filterKeyOf(filters, debouncedSearch);
   // New filters also drop the selection: a bulk delete must only ever touch
   // entries that are on screen.
   useEffect(() => {
@@ -239,7 +268,8 @@ export function Transactions() {
       },
     [filters.accountId, filters.categoryId, filters.tagId, filters.kind, debouncedSearch, defaultCurrency],
   );
-  const txDeps = { deps: ['transactions', 'accounts', 'categories', 'transaction_tags'] };
+  const txDeps = ['transactions', 'accounts', 'categories', 'transaction_tags'];
+  const listKey = listCacheKey(filterKey, today, debouncedSearch ? defaultCurrency : '');
   const pastQuery = useQuery(
     useMemo(
       () =>
@@ -253,7 +283,7 @@ export function Transactions() {
         ),
       [makeLoader, filters.dateFrom, filters.dateTo, today, pageLimit],
     ),
-    txDeps,
+    { deps: txDeps, cacheKey: `past:${pageLimit}:${listKey}` },
   );
   const upcomingQuery = useQuery(
     useMemo(
@@ -267,7 +297,7 @@ export function Transactions() {
         ),
       [makeLoader, filters.dateFrom, filters.dateTo, tomorrow],
     ),
-    txDeps,
+    { deps: txDeps, cacheKey: `upcoming:${listKey}` },
   );
   // How many past entries match, and what they add up to.
   const summaryQuery = useQuery(
@@ -288,7 +318,8 @@ export function Transactions() {
         ),
       [filters.accountId, filters.categoryId, filters.tagId, filters.kind, filters.dateFrom, filters.dateTo, today, debouncedSearch, defaultCurrency],
     ),
-    txDeps,
+    // The totals come after the list they sum up.
+    { deps: txDeps, cacheKey: `summary:${listKey}`, priority: 'later' },
   );
   const toMain = useConvert();
   const summary = useMemo(() => {
@@ -309,7 +340,7 @@ export function Transactions() {
   // entries): shown unfiltered or for one account, where it's clear what they are.
   // Not card bills: a bill pays for entries already here, so it isn't an entry to
   // come. Cashflow and the card itself show those.
-  const allExpected = useExpected(30).items;
+  const allExpected = useExpected(30, 'later').items;
   const expected = useMemo(() => {
     if (filters.categoryId || filters.tagId || filters.kind || filters.dateFrom || filters.dateTo || debouncedSearch.trim())
       return [];
@@ -345,7 +376,7 @@ export function Transactions() {
       (db: import('@/db/wasm').DB) => (tallying ? getDailyBalances(db, filters.accountId) : Promise.resolve(null)),
       [tallying, filters.accountId],
     ),
-    { deps: ['transactions', 'accounts'] },
+    { deps: ['transactions', 'accounts'], cacheKey: `daily:${tallying ? filters.accountId : ''}` },
   );
   const dayBalance = (date: string) => dailyQuery.data?.get(date);
   const flowsQuery = useQuery(
@@ -359,7 +390,7 @@ export function Transactions() {
           : Promise.resolve(null),
       [tallying, filters.accountId, filters.dateFrom, filters.dateTo, today],
     ),
-    { deps: ['transactions', 'accounts'] },
+    { deps: ['transactions', 'accounts'], cacheKey: `flows:${tallying}:${listKey}` },
   );
   const tallyAccount = tallying ? (accountsQuery.data ?? []).find((a) => a.id === filters.accountId) : undefined;
   const balanceToday = useMemo(() => {

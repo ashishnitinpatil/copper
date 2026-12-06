@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useDB } from './DBProvider';
 import type { DB } from './wasm';
+import { toDateString } from '@/lib/dates';
 
 type Loader<T> = (db: DB) => Promise<T>;
 
@@ -15,12 +16,53 @@ interface QueryOptions {
   deps?: string[];
   /**
    * Remember the last result under this key, so coming back to a page shows it
-   * straight away (then refreshes) instead of an empty loading state.
+   * straight away instead of an empty loading state. With `deps` set and the
+   * book unchanged since (no write in any tab, same day), it isn't even re-read.
+   * So the key must name everything else the loader reads: filters, settings,
+   * rates.
    */
   cacheKey?: string;
+  /**
+   * 'later' for what isn't the point of the page (totals, hints, what's below
+   * the list): it runs after the page's main queries.
+   */
+  priority?: 'first' | 'later';
 }
 
-const lastResults = new Map<string, unknown>();
+// Kept in memory only, with the state of the book they were read from.
+const lastResults = new Map<string, { data: unknown; version: string }>();
+// Filters and searches each get a key; the oldest go once there are this many.
+const KEEP_RESULTS = 60;
+function remember(key: string, data: unknown, version: string) {
+  lastResults.delete(key);
+  lastResults.set(key, { data, version });
+  if (lastResults.size > KEEP_RESULTS) lastResults.delete(lastResults.keys().next().value!);
+}
+
+// The state of the book: cr-sqlite's version moves with every write to a synced
+// table, from any tab; the count covers this tab's writes to the others
+// (settings); the day, results that depend on today.
+// Read once for a run of queued queries (each read is a trip to storage): a
+// write from another tab meanwhile is still caught next time, as the results
+// are filed under the older version.
+let localWrites = 0;
+const counted = new WeakSet<DB>();
+let versionNow: Promise<string> | null = null;
+function readVersion(db: DB): Promise<string> {
+  if (!counted.has(db)) {
+    counted.add(db);
+    db.onUpdate(() => {
+      localWrites++;
+      versionNow = null;
+    });
+  }
+  return db.execA<[number]>('SELECT crsql_db_version()').then(([[v]]) => `${v}:${localWrites}:${toDateString()}`);
+}
+/** For queued queries only: shared until the queue empties. */
+function bookVersion(db: DB): Promise<string> {
+  versionNow ??= readVersion(db);
+  return versionNow;
+}
 
 /**
  * Fill a cacheKey ahead of time, so the page that uses it opens with its data
@@ -28,11 +70,11 @@ const lastResults = new Map<string, unknown>();
  */
 export function prefetchQuery<T>(db: DB, cacheKey: string, loader: Loader<T>): void {
   if (lastResults.has(cacheKey)) return;
-  void loader(db)
-    .then((data) => {
-      if (!lastResults.has(cacheKey)) lastResults.set(cacheKey, data);
-    })
-    .catch(() => {});
+  void (async () => {
+    const version = await readVersion(db);
+    const data = await loader(db);
+    if (!lastResults.has(cacheKey)) remember(cacheKey, data, version);
+  })().catch(() => {});
 }
 
 // How many queries are loading right now, app-wide, so the shell can show that
@@ -51,6 +93,37 @@ export function pendingQueries(): number {
   return pending;
 }
 
+// Queries run one at a time, the most wanted first. The database answers one
+// statement at a time anyway; queuing here means a page's main list goes before
+// its totals, a first load before a refresh of data already on screen, and a
+// save waits for at most one query instead of a pile of them.
+interface Job {
+  rank: number;
+  run: () => Promise<void>;
+}
+const queue: Job[] = [];
+let busy = false;
+function schedule(job: Job) {
+  const at = queue.findIndex((j) => j.rank > job.rank);
+  queue.splice(at === -1 ? queue.length : at, 0, job);
+  void pump();
+}
+async function pump() {
+  if (busy) return;
+  const job = queue.shift();
+  if (!job) {
+    versionNow = null;
+    return;
+  }
+  busy = true;
+  try {
+    await job.run();
+  } finally {
+    busy = false;
+    void pump();
+  }
+}
+
 interface QueryState<T> {
   data: T | null;
   loading: boolean;
@@ -65,9 +138,9 @@ interface QueryState<T> {
  */
 export function useQuery<T>(loader: Loader<T>, options: QueryOptions = {}): QueryState<T> {
   const db = useDB();
-  const { cacheKey } = options;
+  const { cacheKey, priority } = options;
   const [state, setState] = useState<QueryState<T>>(() => ({
-    data: cacheKey && lastResults.has(cacheKey) ? (lastResults.get(cacheKey) as T) : null,
+    data: cacheKey && lastResults.has(cacheKey) ? (lastResults.get(cacheKey)!.data as T) : null,
     loading: true,
     error: null,
   }));
@@ -78,25 +151,53 @@ export function useQuery<T>(loader: Loader<T>, options: QueryOptions = {}): Quer
 
   useEffect(() => {
     let cancelled = false;
+    let shown = false;
+    // New filters with a remembered result: show it while it refreshes.
+    if (cacheKey && lastResults.has(cacheKey)) {
+      const cached = lastResults.get(cacheKey)!.data as T;
+      setState((s) => (s.data === cached ? s : { ...s, data: cached }));
+      shown = true;
+    }
 
+    // A refresh already waiting its turn will read the latest data anyway.
+    let waiting = false;
     const run = () => {
+      if (waiting) return;
+      waiting = true;
       setPending(1);
-      loaderRef
-        .current(db)
-        .finally(() => setPending(-1))
-        .then((data) => {
-          if (cancelled) return;
-          if (cacheKey) lastResults.set(cacheKey, data);
-          setState({ data, loading: false, error: null });
-        })
-        .catch((err: unknown) => {
-          if (cancelled) return;
-          setState({
-            data: null,
-            loading: false,
-            error: err instanceof Error ? err : new Error(String(err)),
-          });
-        });
+      schedule({
+        rank: (priority === 'later' ? 2 : 0) + (shown ? 1 : 0),
+        run: async () => {
+          waiting = false;
+          // Gone (page left, filters changed) before its turn: nothing to do.
+          if (cancelled) return setPending(-1);
+          try {
+            // Read before the loader: a write landing meanwhile makes the next
+            // look re-read rather than trust this result.
+            const version = cacheKey ? await bookVersion(db) : '';
+            const cached = cacheKey ? lastResults.get(cacheKey) : undefined;
+            if (cached && cached.version === version && options.deps?.length) {
+              // Nothing has changed since it was read: it's still the answer.
+              if (!cancelled) setState({ data: cached.data as T, loading: false, error: null });
+              return;
+            }
+            const data = await loaderRef.current(db);
+            if (cancelled) return;
+            if (cacheKey) remember(cacheKey, data, version);
+            shown = true;
+            setState({ data, loading: false, error: null });
+          } catch (err) {
+            if (cancelled) return;
+            setState({
+              data: null,
+              loading: false,
+              error: err instanceof Error ? err : new Error(String(err)),
+            });
+          } finally {
+            setPending(-1);
+          }
+        },
+      });
     };
 
     run();
@@ -130,7 +231,7 @@ export function useQuery<T>(loader: Loader<T>, options: QueryOptions = {}): Quer
     // changes like Reports' month filter trigger a refetch. Callers must wrap
     // closures in useCallback (see hook doc) or this loops.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, depsKey, loader, cacheKey]);
+  }, [db, depsKey, loader, cacheKey, priority]);
 
   return state;
 }

@@ -12,7 +12,8 @@ import type { TransactionKind } from '@/db/types';
 export function usePastNotes(kind: TransactionKind, active = true) {
   return useQuery<PastNote[]>(
     useCallback((d) => (active ? listPastNotes(d, kind) : Promise.resolve([])), [kind, active]),
-    { deps: ['transactions'], cacheKey: active ? `past-notes:${kind}` : undefined },
+    // Suggestions only matter once a note is typed: after the page's own lists.
+    { deps: ['transactions'], cacheKey: active ? `past-notes:${kind}` : undefined, priority: 'later' },
   );
 }
 

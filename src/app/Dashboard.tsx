@@ -163,7 +163,10 @@ export function Dashboard() {
       (d) => getBudgetsWithSpent(d, monthFrom, defaultCurrency, fxRates),
       [monthFrom, defaultCurrency, fxRates],
     ),
-    { deps: ['budgets', 'transactions', 'accounts', 'categories'], cacheKey: 'dashboard:budgets' },
+    {
+      deps: ['budgets', 'transactions', 'accounts', 'categories'],
+      cacheKey: `dashboard:budgets:${monthFrom}:${defaultCurrency}:${JSON.stringify(fxRates)}`,
+    },
   );
 
   const accounts = accountsState.data ?? [];

@@ -25,7 +25,7 @@ export interface Expected {
  * expects over the next `days`. Cashflow's forecast and Transactions' Upcoming
  * (which leaves out card bills) both read it, so a new input is wired once.
  */
-export function useExpected(days: number): Expected {
+export function useExpected(days: number, priority?: 'first' | 'later'): Expected {
   // Loaded lazily: the same engine that adds repeating entries on their dates.
   const [rrule, setRrule] = useState<typeof import('rrule') | null>(null);
   useEffect(() => {
@@ -38,18 +38,37 @@ export function useExpected(days: number): Expected {
     };
   }, []);
 
-  const accounts = useQuery(useCallback((d) => listAccounts(d), []), { deps: ['accounts'] }).data;
+  // Remembered between visits, so what's expected shows at once on coming back.
+  const accounts = useQuery(useCallback((d) => listAccounts(d), []), {
+    deps: ['accounts'],
+    cacheKey: 'accounts',
+    priority,
+  }).data;
   const balanceRows = useQuery(useCallback((d) => getAccountBalances(d), []), {
     deps: ['accounts', 'transactions'],
+    cacheKey: 'account-balances',
+    priority,
   }).data;
   const statements = useQuery(useCallback((d) => getCreditCardStatements(d), []), {
     deps: ['accounts', 'transactions', 'card_plans'],
+    cacheKey: 'expected:statements',
+    priority,
   }).data;
-  const rules = useQuery(useCallback((d) => listRecurringRules(d), []), { deps: ['recurring_rules'] }).data;
+  const rules = useQuery(useCallback((d) => listRecurringRules(d), []), {
+    deps: ['recurring_rules'],
+    cacheKey: 'expected:rules',
+    priority,
+  }).data;
   const plans = useQuery(useCallback((d) => listCardPlans(d), []), {
     deps: ['card_plans', 'transactions', 'accounts'],
+    cacheKey: 'card-plans',
+    priority,
   }).data;
-  const insurance = useQuery(useCallback((d) => autopayInsurance(d), []), { deps: ['accounts', 'transactions'] }).data;
+  const insurance = useQuery(useCallback((d) => autopayInsurance(d), []), {
+    deps: ['accounts', 'transactions'],
+    cacheKey: 'expected:insurance',
+    priority,
+  }).data;
 
   const balances = useMemo(
     () => (balanceRows ? new Map(balanceRows.map((b) => [b.account_id, b.balance_minor])) : null),

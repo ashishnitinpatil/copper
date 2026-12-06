@@ -22,13 +22,14 @@ export const pages = {
 };
 
 let preloaded = false;
-/** Also reads the Add page's lists, the page opened most, so it opens ready. */
+/** Also reads the Add page's lists and the unfiltered Transactions list, the pages opened most, so they open ready. */
 export function preloadPages(db: DB) {
   if (preloaded) return;
   preloaded = true;
   const run = () => {
     Object.values(pages).forEach((load) => void load().catch(() => {}));
     void import('./QuickEntry').then((m) => m.warmAddPage(db)).catch(() => {});
+    void import('./Transactions').then((m) => m.warmTransactionsPage(db)).catch(() => {});
   };
   if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 1500 });
   else setTimeout(run, 300);
