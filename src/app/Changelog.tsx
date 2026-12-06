@@ -14,6 +14,17 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
+    date: '6 December 2026',
+    groups: [
+      {
+        title: 'Upcoming',
+        items: [
+          'Upcoming in Transactions no longer lists card bills: a bill pays for entries already there. Bills stay in Cashflow and on the card.',
+        ],
+      },
+    ],
+  },
+  {
     date: '5 December 2026',
     groups: [
       {

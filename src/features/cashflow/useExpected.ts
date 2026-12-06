@@ -23,7 +23,7 @@ export interface Expected {
 /**
  * Everything expectedPayments() needs, loaded in one place, and what it
  * expects over the next `days`. Cashflow's forecast and Transactions' Upcoming
- * both read it, so a new input is wired once.
+ * (which leaves out card bills) both read it, so a new input is wired once.
  */
 export function useExpected(days: number): Expected {
   // Loaded lazily: the same engine that adds repeating entries on their dates.

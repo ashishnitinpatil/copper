@@ -305,13 +305,17 @@ export function Transactions() {
   const pastRows = pastQuery.data ?? [];
   const hasMore = pastRows.length > pageLimit;
   const loaded = pastQuery.data !== null && upcomingQuery.data !== null;
-  // What Copper expects but isn't an entry yet (EMIs, card bills, repeating
+  // What Copper expects but isn't an entry yet (EMIs, card instalments, repeating
   // entries): shown unfiltered or for one account, where it's clear what they are.
+  // Not card bills: a bill pays for entries already here, so it isn't an entry to
+  // come. Cashflow and the card itself show those.
   const allExpected = useExpected(30).items;
   const expected = useMemo(() => {
     if (filters.categoryId || filters.tagId || filters.kind || filters.dateFrom || filters.dateTo || debouncedSearch.trim())
       return [];
-    return (allExpected ?? []).filter((e) => e.amount !== 0 && (!filters.accountId || expectedFor(e, filters.accountId)));
+    return (allExpected ?? []).filter(
+      (e) => e.amount !== 0 && e.source.kind !== 'card-bill' && (!filters.accountId || expectedFor(e, filters.accountId)),
+    );
   }, [allExpected, filters, debouncedSearch]);
   const nothing = loaded && pastRows.length === 0 && upcomingQuery.data!.length === 0 && expected.length === 0;
 

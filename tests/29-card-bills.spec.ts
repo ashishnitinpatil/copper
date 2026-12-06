@@ -70,13 +70,15 @@ test.describe('Card bills', () => {
     await expect(page.getByText('Add its statement day to be reminded of unpaid bills')).toBeVisible();
   });
 
-  test('a card with no account to pay it from still shows its bill in Upcoming, but not in the forecast', async ({ page }) => {
+  test('a card bill is in the forecast, not among the entries in Upcoming', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-11-12T09:00:00'));
     await resetAndLoad(page, '/dashboard');
+    const [[cash]] = (await appSql(page, "SELECT id FROM accounts WHERE name = 'Cash'")) as string[][];
     await appSql(
       page,
-      `INSERT INTO accounts (id, name, type, currency, opening_balance_minor, statement_day, due_day, starts_on, created_at)
-       VALUES ('card', 'Regalia', 'credit_card', 'INR', 0, 3, 18, '2026-01-01', '2026-01-01')`,
+      `INSERT INTO accounts (id, name, type, currency, opening_balance_minor, statement_day, due_day, pay_from_account_id, starts_on, created_at)
+       VALUES ('card', 'Regalia', 'credit_card', 'INR', 0, 3, 18, ?, '2026-01-01', '2026-01-01')`,
+      [cash],
     );
     await appSql(
       page,
@@ -84,17 +86,14 @@ test.describe('Card bills', () => {
     );
     await reloadAfterWrites(page, '/transactions');
     await waitForDB(page);
-    await page.getByText('1 expected').click();
-    const row = page.getByRole('list', { name: 'Expected payments' }).getByRole('listitem');
-    await expect(row).toContainText('Regalia');
-    // No account to name: just what's due, and when.
-    await expect(row).toContainText(/Card bill · Nov 18, 2026−₹2,500\.00/);
+    // The bill pays for entries already here: it isn't one to come.
+    await expect(page.locator('main li').first()).toBeVisible();
+    await expect(page.getByText(/\d+ expected/)).toHaveCount(0);
+    await expect(page.getByRole('list', { name: 'Expected payments' })).toHaveCount(0);
 
-    // The forecast covers money leaving counted accounts, and this has none yet.
     await page.goto('/cashflow');
     await waitForDB(page);
-    await expect(page.getByText('Forecast for the next 30 days')).toBeVisible();
-    await expect(page.locator('main').getByText('Regalia payment due')).toHaveCount(0);
+    await expect(page.locator('main').getByText('Regalia payment due').first()).toBeVisible();
   });
 
   test('past the due date it shows as overdue, on the Dashboard and the card', async ({ page }) => {

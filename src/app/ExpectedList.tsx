@@ -12,7 +12,7 @@ export function expectedFor(e: ExpectedPayment, accountId: string): boolean {
   const s = e.source;
   return (
     e.accountId === accountId ||
-    ((s.kind === 'card-bill' || s.kind === 'instalments') && s.cardId === accountId) ||
+    (s.kind === 'instalments' && s.cardId === accountId) ||
     (s.kind === 'loan' && s.loanId === accountId)
   );
 }
@@ -47,7 +47,7 @@ export function ExpectedList({
       <ul aria-label="Expected payments" className="divide-y divide-slate-800">
         {items.map((e, i) => {
           const cat = e.categoryId ? categories.find((c) => c.id === e.categoryId) : undefined;
-          // A card bill or loan payment shows its card's or loan's icon.
+          // Instalments or a loan payment show the card's or loan's icon.
           const s = e.source;
           const ownerId = s.kind === 'loan' ? s.loanId : s.kind === 'recurring' ? null : s.cardId;
           const owner = accounts.find((a) => a.id === ownerId);
