@@ -274,7 +274,9 @@ test.describe('Card instalment plans', () => {
 
     // A plan of part of an entry keeps its amount, unless the entry drops below it.
     await appSql(page, 'UPDATE card_plans SET principal_minor = 500000');
-    // The list catches up with the undo (the entry leaves Upcoming).
+    // The list catches up with the undo (the entry leaves Upcoming). The past
+    // list and Upcoming refresh one after the other, so wait for both.
+    await expect(page.getByRole('group').locator('li', { hasText: 'Laptop' })).toHaveCount(0);
     await expect(page.locator('main li', { hasText: 'Laptop' })).toHaveCount(1);
     await page.locator('main li', { hasText: 'Laptop' }).click();
     await dialog.getByLabel('Amount', { exact: true }).fill('8000');

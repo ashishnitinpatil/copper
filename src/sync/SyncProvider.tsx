@@ -53,6 +53,9 @@ interface SyncContextValue {
   // Non-null only while a sync is applying the shared book's changes. Drives the
   // "N of M" progress banner during a large first pull.
   progress: SyncProgress | null;
+  // True once a running sync has something to bring in or send: past the quick
+  // "anything new?" check. Only then does the app show that it's syncing.
+  moving: boolean;
   error: string | null;
   // True when the last sync failed because Google Drive access needs
   // re-granting (missing scope) — the UI offers a Reconnect button, not a retry.
@@ -131,6 +134,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [mergePending, setMergePending] = useState(false);
   const [lastResult, setLastResult] = useState<SyncResult | null>(null);
   const [progress, setProgress] = useState<SyncProgress | null>(null);
+  const [moving, setMoving] = useState(false);
   const [connectionLost, setConnectionLost] = useState(false);
   const [stopped, setStopped] = useState(false);
   const stoppedRef = useRef(false);
@@ -251,6 +255,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       const onProgress = (p: SyncProgress) => {
         log.step(p.stage);
         setProgress(p);
+        setMoving(true);
       };
       lastStartedAt.current = Date.now();
       let done!: () => void;
@@ -329,6 +334,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         running.current = null;
         done();
         setProgress(null);
+        setMoving(false);
       }
     },
     [db, auth, refreshStatus, status],
@@ -483,6 +489,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         mergePending,
         lastResult,
         progress,
+        moving,
         error,
         needsReauth,
         bookReplaced,

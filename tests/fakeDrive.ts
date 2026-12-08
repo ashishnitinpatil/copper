@@ -23,6 +23,8 @@ export class FakeDrive {
   calls: string[] = [];
   /** Holds each download this long: a slow connection, to watch a sync in progress. */
   downloadDelayMs = 0;
+  /** Holds each metadata request this long: a slow "anything new?" check. */
+  metaDelayMs = 0;
   /** Requests of these kinds ('meta', 'download', …) never get an answer: a stalled connection. */
   stalled = new Set<string>();
   /** Every request fails at once, as with no connection. */
@@ -140,6 +142,7 @@ export class FakeDrive {
     }
     this.calls.push('meta');
     if (this.stalled.has('meta')) return new Promise<void>(() => {});
+    if (this.metaDelayMs) await new Promise((r) => setTimeout(r, this.metaDelayMs));
     return json(this.meta(f));
   }
 }

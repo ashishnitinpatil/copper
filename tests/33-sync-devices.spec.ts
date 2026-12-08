@@ -153,12 +153,14 @@ test('a request Drive never answers doesn’t hold sync on "Syncing": it gives u
   await page.goto('/settings');
   await ready(page);
   await expect.poll(metaCalls, { message: 'a sync asked Drive' }).toBeGreaterThan(asked);
-  await expect(page.getByRole('status').filter({ hasText: 'Syncing' })).toBeVisible();
+  // Still on its first "anything new?" request, so no sync bar yet; Settings
+  // shows it running.
+  await expect(page.getByRole('button', { name: 'Stop syncing' })).toBeVisible();
 
   // Drive answers again; the stalled request is given up and the retry goes through.
   drive.stalled.clear();
   await synced(page, before, 70_000);
-  await expect(page.getByRole('status').filter({ hasText: 'Syncing' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Sync now' })).toBeVisible();
   expect(drive.book()!.version, 'the entry reached Drive').toBeGreaterThan(1);
 });
 
@@ -241,6 +243,35 @@ test('Stop syncing stops it at once, keeps it stopped, and Sync now picks it up 
   const stoppedRow = rows.filter({ hasText: 'Stopped after' });
   await expect(stoppedRow).toHaveCount(1);
   await expect(stoppedRow).toContainText('download');
+});
+
+test('the sync bar shows only when a sync has something to bring in or send', async ({ page }) => {
+  const drive = new FakeDrive();
+  await startedBook(page, drive);
+  const bar = page.getByRole('progressbar', { name: 'Syncing' });
+  await page.goto('/settings');
+  await ready(page);
+  await expect(page.getByRole('button', { name: 'Sync now' })).toBeVisible();
+  // A slow "anything new?" check with nothing new: running, but no bar, no chip.
+  drive.metaDelayMs = 1500;
+  const before = await lastSync(page);
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await expect(page.getByRole('button', { name: 'Stop syncing' })).toBeVisible();
+  // Counted on the spot (toHaveCount would wait for the sync to end).
+  for (let i = 0; i < 6; i++) {
+    expect(await bar.count(), 'no sync bar').toBe(0);
+    expect(await page.getByRole('status').filter({ hasText: 'Syncing' }).count(), 'no Syncing chip').toBe(0);
+    await page.waitForTimeout(150);
+  }
+  await synced(page, before);
+
+  // The book changed elsewhere: this sync brings it in, and says so.
+  drive.metaDelayMs = 0;
+  drive.downloadDelayMs = 1500;
+  drive.book()!.version++;
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await expect(bar).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Downloading' })).toBeVisible();
 });
 
 /** A second device that joins the book `drive` holds, and has synced it. */

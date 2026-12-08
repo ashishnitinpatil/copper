@@ -15,11 +15,12 @@ function measured(p: SyncProgress | null): number | null {
 
 /**
  * A thin bar along the top of the screen while anything is working: a sync
- * (whose results may change what's on screen), or a page still loading its
+ * that's bringing in or sending changes (whose results may change what's on
+ * screen; the quick check for news stays quiet), or a page still loading its
  * data. It fills when the work can be measured and sweeps when it can't.
  */
 export function ActivityBar() {
-  const { status, progress } = useSync();
+  const { status, progress, moving } = useSync();
   const loading = useSyncExternalStore(subscribePendingQueries, pendingQueries) > 0;
   const [slowLoad, setSlowLoad] = useState(false);
   useEffect(() => {
@@ -31,7 +32,7 @@ export function ActivityBar() {
     return () => clearTimeout(t);
   }, [loading]);
 
-  const syncing = status === 'syncing';
+  const syncing = status === 'syncing' && moving;
   if (!syncing && !slowLoad) return null;
   const share = syncing ? measured(progress) : null;
   return (
@@ -60,8 +61,8 @@ const STEP: Record<SyncProgress['stage'], string> = {
 
 /** "Syncing…" beside the app name while a sync runs, so updates don't come out of nowhere. */
 export function SyncChip() {
-  const { status, progress } = useSync();
-  if (status !== 'syncing') return null;
+  const { status, progress, moving } = useSync();
+  if (status !== 'syncing' || !moving) return null;
   const share = measured(progress);
   const label = progress
     ? `${STEP[progress.stage]}${share === null ? '…' : ` ${Math.round(share * 100)}%`}`

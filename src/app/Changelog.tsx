@@ -14,7 +14,7 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
-    date: '6 December 2026',
+    date: '9 December 2026',
     groups: [
       {
         title: 'Faster',
@@ -22,6 +22,7 @@ const RELEASES: Release[] = [
           'Saving an entry is instant, even straight after opening Copper. The first save used to wait a second or two behind the page loading.',
           'Transactions opens with its list straight away, and coming back to it with nothing changed shows the page at once without loading it again.',
           'Each page loads what you see first, then its totals and what’s coming up.',
+          'The sync bar shows only when there’s something to bring in or send, not for every quick check for news.',
         ],
       },
       {
