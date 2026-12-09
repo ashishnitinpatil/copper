@@ -1,5 +1,5 @@
 import type { DB } from '@/db/wasm';
-import { getSetting, setSetting } from '@/db/queries/settings';
+import { getSetting, getSettings, setSetting, setSettings } from '@/db/queries/settings';
 import {
   createBinaryFile,
   downloadBytes,
@@ -176,11 +176,11 @@ const copyKey = (c: { site: string; bookId: string; version: string; dbVersion: 
 async function trustedCopy(db: DB, bookId: string, siteHex: string): Promise<TrustedCopy | null> {
   const copy = await loadBookCache();
   if (!copy) return null;
-  const [version, synced, generation] = await Promise.all([
-    getSetting(db, SYNC_KEYS.BOOK_VERSION),
-    getSetting(db, SYNC_KEYS.SYNCED_DB_VERSION),
-    getSetting(db, SYNC_KEYS.BOOK_GENERATION),
-  ]);
+  const {
+    [SYNC_KEYS.BOOK_VERSION]: version,
+    [SYNC_KEYS.SYNCED_DB_VERSION]: synced,
+    [SYNC_KEYS.BOOK_GENERATION]: generation,
+  } = await getSettings(db, [SYNC_KEYS.BOOK_VERSION, SYNC_KEYS.SYNCED_DB_VERSION, SYNC_KEYS.BOOK_GENERATION]);
   const matches =
     copy.site === siteHex &&
     copy.bookId === bookId &&
@@ -268,10 +268,6 @@ async function countOwnChangesSince(db: DB, dbVersion: number): Promise<number> 
   return Number(rows[0]?.n ?? 0);
 }
 
-async function countLocalChangesSince(db: DB, dbVersion: number): Promise<number> {
-  return (await exportChangesSince(db, dbVersion)).length;
-}
-
 // ── sync ────────────────────────────────────────────────────────────────────
 
 // The book a device that doesn't know its book yet (a new or reset device)
@@ -287,8 +283,7 @@ export async function findBook(token: string): Promise<DriveFile | null> {
 // Resolve the book this device syncs with. Returns null when this account has
 // none yet, and the caller creates it. Finding one it hasn't synced with pauses
 // for the person's choice (BookFoundError) rather than merging into it.
-async function resolveBook(db: DB, token: string): Promise<string | null> {
-  const cached = await getSetting(db, SYNC_KEYS.BOOK_FILE_ID);
+async function resolveBook(token: string, cached: string | null): Promise<string | null> {
   if (cached) return cached;
   const existing = await findBook(token);
   if (existing) throw new BookFoundError(existing.id);
@@ -319,10 +314,12 @@ async function recordSynced(
   unpacked = null;
   await saveBookCache(copy);
   if (book.cells) unpacked = { key: copyKey(copy), cells: book.cells };
-  await setSetting(db, SYNC_KEYS.BOOK_VERSION, version ?? '');
-  await setSetting(db, SYNC_KEYS.SYNCED_DB_VERSION, String(dbVersion));
-  await setSetting(db, SYNC_KEYS.LAST_SYNC_AT, new Date().toISOString());
-  await setSetting(db, SYNC_KEYS.MERGE_PENDING, '');
+  await setSettings(db, {
+    [SYNC_KEYS.BOOK_VERSION]: version ?? '',
+    [SYNC_KEYS.SYNCED_DB_VERSION]: String(dbVersion),
+    [SYNC_KEYS.LAST_SYNC_AT]: new Date().toISOString(),
+    [SYNC_KEYS.MERGE_PENDING]: '',
+  });
 }
 
 // Other devices in the book, as lower-case hex site ids. Read from the synced
@@ -351,8 +348,14 @@ export async function syncNow(
   const token = await getAccessToken();
   if (!token) throw new Error('Sign in with Google and try again.');
   const siteHex = await getLocalSiteIdHex(db);
+  // One read for the settings this sync starts from (each read is a trip to storage).
+  const start = await getSettings(db, [
+    SYNC_KEYS.BOOK_FILE_ID,
+    SYNC_KEYS.PENDING_SAFETY_BACKUP,
+    SYNC_KEYS.PENDING_OVERWRITE,
+  ]);
 
-  let bookId = await resolveBook(db, token);
+  let bookId = await resolveBook(token, start[SYNC_KEYS.BOOK_FILE_ID]);
   let pulled = 0;
 
   // First device of this account: publish the local book.
@@ -362,8 +365,8 @@ export async function syncNow(
     const dbv = await getLocalDbVersion(db);
     const body = await encodeLocalBook(db, siteHex);
     const file = await createBinaryFile(token, folderId, BOOK_FILE_NAME, BOOK_MIME, body);
-    await setSetting(db, SYNC_KEYS.PENDING_OVERWRITE, '');
-    await setSetting(db, SYNC_KEYS.PENDING_SAFETY_BACKUP, '');
+    await setSettings(db, { [SYNC_KEYS.PENDING_OVERWRITE]: '', [SYNC_KEYS.PENDING_SAFETY_BACKUP]: '' });
+    start[SYNC_KEYS.PENDING_OVERWRITE] = start[SYNC_KEYS.PENDING_SAFETY_BACKUP] = null;
     // Another device of this account may have created one at the same moment.
     // Everyone keeps the oldest; the others delete theirs and merge into it.
     const winner = await findBook(token);
@@ -381,7 +384,7 @@ export async function syncNow(
 
   // A major change is about to reach the shared book: snapshot it first, so the
   // change can be undone by restoring that copy.
-  const safetyReason = (await getSetting(db, SYNC_KEYS.PENDING_SAFETY_BACKUP)) as BackupReason | null;
+  const safetyReason = start[SYNC_KEYS.PENDING_SAFETY_BACKUP] as BackupReason | null;
   if (safetyReason) {
     await backupBook(db, token, bookId, safetyReason);
     await setSetting(db, SYNC_KEYS.PENDING_SAFETY_BACKUP, '');
@@ -391,7 +394,7 @@ export async function syncNow(
   // state (the safety backup above kept the old one). A new generation makes
   // every other device pause and Start fresh rather than merge the replaced
   // rows back in as duplicates.
-  if (await getSetting(db, SYNC_KEYS.PENDING_OVERWRITE)) {
+  if (start[SYNC_KEYS.PENDING_OVERWRITE]) {
     await newGeneration(db);
     const dbv = await getLocalDbVersion(db);
     const body = await encodeLocalBook(db, siteHex);
@@ -410,14 +413,15 @@ export async function syncNow(
   for (let attempt = 1; ; attempt++) {
     signal?.throwIfAborted();
     const meta = await getFileMeta(token, bookId);
-    const remoteChanged = meta.version !== (await getSetting(db, SYNC_KEYS.BOOK_VERSION));
-    const syncedDbv = Number((await getSetting(db, SYNC_KEYS.SYNCED_DB_VERSION)) ?? -1);
+    const now = await getSettings(db, [SYNC_KEYS.BOOK_VERSION, SYNC_KEYS.SYNCED_DB_VERSION, SYNC_KEYS.MERGE_PENDING]);
+    const remoteChanged = meta.version !== now[SYNC_KEYS.BOOK_VERSION];
+    const syncedDbv = Number(now[SYNC_KEYS.SYNCED_DB_VERSION] ?? -1);
     const localChanged = (await getLocalDbVersion(db)) !== syncedDbv;
 
     // The common case: nothing changed anywhere — one metadata request, done.
     if (!remoteChanged && !localChanged) {
       // Never leave the setup screen up over a book that's up to date.
-      if (await getSetting(db, SYNC_KEYS.MERGE_PENDING)) await setSetting(db, SYNC_KEYS.MERGE_PENDING, '');
+      if (now[SYNC_KEYS.MERGE_PENDING]) await setSetting(db, SYNC_KEYS.MERGE_PENDING, '');
       break;
     }
 
@@ -511,7 +515,8 @@ export async function syncNow(
       pulledBytes = bytes;
       pulledCells = remoteCells;
     } else {
-      pushed = await countLocalChangesSince(db, syncedDbv);
+      // Counted from the clock tables: the upload below reads the changes anyway.
+      pushed = await countOwnChangesSince(db, syncedDbv);
     }
     const checkedAt = known ? known.checkedAt : Date.now();
 
@@ -552,18 +557,18 @@ export interface SyncStatusInfo {
 
 /** True when this device holds changes the shared book doesn't have yet. */
 export async function hasUnsyncedChanges(db: DB): Promise<boolean> {
-  if (!(await getSetting(db, SYNC_KEYS.BOOK_FILE_ID))) return false;
-  const syncedDbv = Number((await getSetting(db, SYNC_KEYS.SYNCED_DB_VERSION)) ?? -1);
-  return (await getLocalDbVersion(db)) !== syncedDbv;
+  const s = await getSettings(db, [SYNC_KEYS.BOOK_FILE_ID, SYNC_KEYS.SYNCED_DB_VERSION]);
+  if (!s[SYNC_KEYS.BOOK_FILE_ID]) return false;
+  return (await getLocalDbVersion(db)) !== Number(s[SYNC_KEYS.SYNCED_DB_VERSION] ?? -1);
 }
 
 export async function getSyncStatus(db: DB): Promise<SyncStatusInfo> {
-  const [lastSyncAt, bookId, appFolderId, mergePending] = await Promise.all([
-    getSetting(db, SYNC_KEYS.LAST_SYNC_AT),
-    getSetting(db, SYNC_KEYS.BOOK_FILE_ID),
-    getSetting(db, SYNC_KEYS.APP_FOLDER_ID),
-    getSetting(db, SYNC_KEYS.MERGE_PENDING),
-  ]);
+  const {
+    [SYNC_KEYS.LAST_SYNC_AT]: lastSyncAt,
+    [SYNC_KEYS.BOOK_FILE_ID]: bookId,
+    [SYNC_KEYS.APP_FOLDER_ID]: appFolderId,
+    [SYNC_KEYS.MERGE_PENDING]: mergePending,
+  } = await getSettings(db, [SYNC_KEYS.LAST_SYNC_AT, SYNC_KEYS.BOOK_FILE_ID, SYNC_KEYS.APP_FOLDER_ID, SYNC_KEYS.MERGE_PENDING]);
   return { lastSyncAt, bookId: bookId || null, appFolderId: appFolderId || null, mergePending: !!mergePending };
 }
 

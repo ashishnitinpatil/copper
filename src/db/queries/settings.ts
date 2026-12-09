@@ -27,6 +27,31 @@ export async function getSettingNumber(db: DB, key: string, fallback: number): P
   return Number.isFinite(n) ? n : fallback;
 }
 
+/**
+ * Several settings in one read (each statement is a trip to storage, ~30 ms).
+ * Missing ones come back null.
+ */
+export async function getSettings<K extends string>(db: DB, keys: readonly K[]): Promise<Record<K, string | null>> {
+  const rows = await db.execO<{ key: K; value: string }>(
+    `SELECT key, value FROM meta WHERE key IN (${keys.map(() => '?').join(', ')})`,
+    [...keys],
+  );
+  const out = Object.fromEntries(keys.map((k) => [k, null])) as Record<K, string | null>;
+  for (const r of rows) out[r.key] = r.value;
+  return out;
+}
+
+/** Several settings in one write. */
+export async function setSettings(db: DB, values: Record<string, string>): Promise<void> {
+  const entries = Object.entries(values);
+  if (entries.length === 0) return;
+  await db.exec(
+    `INSERT INTO meta (key, value) VALUES ${entries.map(() => '(?, ?)').join(', ')}
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    entries.flat(),
+  );
+}
+
 export async function setSetting(db: DB, key: string, value: string): Promise<void> {
   await db.exec(
     `INSERT INTO meta (key, value) VALUES (?, ?)

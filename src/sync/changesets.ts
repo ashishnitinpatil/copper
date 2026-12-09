@@ -58,13 +58,21 @@ export async function getLocalDbVersion(db: DB): Promise<number> {
   return toNumber(rows[0]?.v ?? 0);
 }
 
+// A database's site id is fixed for its life (a reset opens a new one), so it's
+// read once per database.
+const siteIds = new WeakMap<DB, string>();
+
 export async function getLocalSiteIdHex(db: DB): Promise<string> {
+  const known = siteIds.get(db);
+  if (known) return known;
   const rows = await db.execO<{ sid: Uint8Array }>('SELECT crsql_site_id() AS sid');
   const sid = rows[0]?.sid;
   if (!sid) throw new Error('crsql_site_id returned null');
-  return Array.from(sid)
+  const hex = Array.from(sid)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+  siteIds.set(db, hex);
+  return hex;
 }
 
 function toChangeRow(r: RawChangeRow): ChangeRow {

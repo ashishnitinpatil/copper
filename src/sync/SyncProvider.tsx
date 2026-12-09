@@ -40,7 +40,7 @@ import {
   type DriveSnapshot,
 } from './driveBackup';
 import type { BackupFile } from '@/features/export/exportData';
-import { getSetting, getSettingNumber, setSetting, SETTINGS_KEYS } from '@/db/queries/settings';
+import { getSetting, getSettings, setSetting, SETTINGS_KEYS } from '@/db/queries/settings';
 import { logSyncStart } from './syncLog';
 
 export type SyncStatus = 'idle' | 'syncing' | 'error' | 'offline' | 'signed-out';
@@ -169,13 +169,15 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshStatus = useCallback(async () => {
-    const [s, p, backupAt, retention, interval] = await Promise.all([
+    const [s, p, backup] = await Promise.all([
       getSyncStatus(db),
       listKnownPeers(db),
-      getSetting(db, SYNC_KEYS.LAST_BACKUP_AT),
-      getSettingNumber(db, SETTINGS_KEYS.BACKUP_RETENTION, DEFAULT_BACKUP_RETENTION),
-      getSettingNumber(db, SETTINGS_KEYS.BACKUP_INTERVAL_DAYS, DEFAULT_BACKUP_INTERVAL_DAYS),
+      getSettings(db, [SYNC_KEYS.LAST_BACKUP_AT, SETTINGS_KEYS.BACKUP_RETENTION, SETTINGS_KEYS.BACKUP_INTERVAL_DAYS]),
     ]);
+    const num = (v: string | null, fallback: number) => (v != null && Number.isFinite(Number(v)) ? Number(v) : fallback);
+    const backupAt = backup[SYNC_KEYS.LAST_BACKUP_AT];
+    const retention = num(backup[SETTINGS_KEYS.BACKUP_RETENTION], DEFAULT_BACKUP_RETENTION);
+    const interval = num(backup[SETTINGS_KEYS.BACKUP_INTERVAL_DAYS], DEFAULT_BACKUP_INTERVAL_DAYS);
     setLastSyncAt(s.lastSyncAt);
     setMergePending(s.mergePending);
     setBookId(s.bookId);

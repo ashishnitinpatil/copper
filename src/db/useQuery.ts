@@ -40,8 +40,9 @@ function remember(key: string, data: unknown, version: string) {
 }
 
 // The state of the book: cr-sqlite's version moves with every write to a synced
-// table, from any tab; the count covers this tab's writes to the others
-// (settings); the day, results that depend on today.
+// table, from any tab; the count covers this tab's writes to the others; the
+// day, results that depend on today. Settings (meta) don't count: no remembered
+// query reads them, and a sync writes them every time, even with nothing new.
 // Read once for a run of queued queries (each read is a trip to storage): a
 // write from another tab meanwhile is still caught next time, as the results
 // are filed under the older version.
@@ -51,7 +52,8 @@ let versionNow: Promise<string> | null = null;
 function readVersion(db: DB): Promise<string> {
   if (!counted.has(db)) {
     counted.add(db);
-    db.onUpdate(() => {
+    db.onUpdate((_type, _db, table) => {
+      if (table === 'meta') return;
       localWrites++;
       versionNow = null;
     });

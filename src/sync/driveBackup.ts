@@ -1,5 +1,5 @@
 import type { DB } from '@/db/wasm';
-import { getSetting, getSettingNumber, setSetting, SETTINGS_KEYS } from '@/db/queries/settings';
+import { getSetting, getSettingNumber, getSettings, setSetting, SETTINGS_KEYS } from '@/db/queries/settings';
 import { BACKUP_TABLES, type BackupFile } from '@/features/export/exportData';
 import { parseBackup } from '@/features/export/restoreBackup';
 import { copyFile, deleteFile, downloadBytes, listFolderFiles } from './googleDrive';
@@ -119,10 +119,10 @@ export async function maybeScheduledBackup(
   bookId: string,
   now: Date = new Date(),
 ): Promise<DriveSnapshot | null> {
-  const [last, intervalDays] = await Promise.all([
-    getSetting(db, SYNC_KEYS.LAST_BACKUP_AT),
-    getSettingNumber(db, SETTINGS_KEYS.BACKUP_INTERVAL_DAYS, DEFAULT_BACKUP_INTERVAL_DAYS),
-  ]);
+  const s = await getSettings(db, [SYNC_KEYS.LAST_BACKUP_AT, SETTINGS_KEYS.BACKUP_INTERVAL_DAYS]);
+  const last = s[SYNC_KEYS.LAST_BACKUP_AT];
+  const set = Number(s[SETTINGS_KEYS.BACKUP_INTERVAL_DAYS] ?? NaN);
+  const intervalDays = Number.isFinite(set) ? set : DEFAULT_BACKUP_INTERVAL_DAYS;
   const dueMs = Math.max(1, intervalDays) * 86_400_000;
   if (last && now.getTime() - new Date(last).getTime() < dueMs) return null;
   return backupBook(db, token, bookId, 'scheduled');

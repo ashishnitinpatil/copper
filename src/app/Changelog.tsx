@@ -17,6 +17,14 @@ const RELEASES: Release[] = [
     date: '9 December 2026',
     groups: [
       {
+        title: 'Sync',
+        items: [
+          'An entry saved at the moment a sync was comparing the whole book could stay on this device until the weekly check. It now goes up with that sync.',
+          'When two devices save the shared book at the same moment, Copper no longer writes over the other’s changes: it waits and tries again.',
+          'A sync with nothing new does half the work it did, so pages and saves wait less while one runs.',
+        ],
+      },
+      {
         title: 'Faster',
         items: [
           'Saving an entry is instant, even straight after opening Copper. The first save used to wait a second or two behind the page loading.',

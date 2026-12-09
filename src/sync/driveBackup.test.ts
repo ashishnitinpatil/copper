@@ -33,6 +33,10 @@ vi.mock('@/db/queries/settings', () => ({
   setSetting: async (db: FakeDb, k: string, v: string) => {
     db.meta.set(k, String(v));
   },
+  getSettings: async (db: FakeDb, keys: string[]) => Object.fromEntries(keys.map((k) => [k, db.meta.get(k) ?? null])),
+  setSettings: async (db: FakeDb, values: Record<string, string>) => {
+    for (const [k, v] of Object.entries(values)) db.meta.set(k, String(v));
+  },
 }));
 
 vi.mock('./googleDrive', () => {
