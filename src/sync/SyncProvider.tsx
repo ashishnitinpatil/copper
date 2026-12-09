@@ -20,6 +20,7 @@ import {
   listKnownPeers,
   joinSharedBook,
   BookFoundError,
+  BookBusyError,
   BookReplacedError,
   NewerBookError,
   SYNC_KEYS,
@@ -310,7 +311,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           setStatus('idle');
           return;
         }
-        if (!isManual && isTransientSyncError(e) && quietFailures.current < QUIET_RETRIES) {
+        const transient = isTransientSyncError(e) || e instanceof BookBusyError;
+        if (!isManual && transient && quietFailures.current < QUIET_RETRIES) {
           quietFailures.current++;
           log.end('retrying', describeSyncError(e));
           console.warn('Sync interrupted; trying again shortly:', e);

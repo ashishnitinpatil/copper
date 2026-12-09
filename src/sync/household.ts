@@ -91,6 +91,17 @@ export class BookFoundError extends Error {
 // "Replace the shared book") since this device last synced. Merging now would
 // bring every replaced row back as a duplicate, so sync stops until this device
 // Starts fresh from the book.
+/**
+ * Another device kept saving the book while this one tried to: uploading anyway
+ * would write over their changes, so this sync gives up and tries again later.
+ */
+export class BookBusyError extends Error {
+  constructor() {
+    super('Another device kept saving the shared book at the same time. Copper will try again shortly.');
+    this.name = 'BookBusyError';
+  }
+}
+
 export class BookReplacedError extends Error {
   constructor() {
     super(
@@ -435,6 +446,11 @@ export async function syncNow(
       // the copy plus what changed here since; only without one is the whole
       // database read (slow: seconds on a big book, the database held).
       const full = !known || (await bookRegressed(known.cells, remoteCells));
+      // Where "changes here since" starts for the rest of this sync. Read before
+      // this device's cells are: an entry saved while they're read and compared
+      // (seconds on a big book) must count as a change after it, or it's marked
+      // synced without ever being sent.
+      const beforeApply = await getLocalDbVersion(db);
       const localCells = !full
         ? null
         : known
@@ -460,7 +476,6 @@ export async function syncNow(
       if (firstSync && total >= BIG_MERGE_CELLS && !started) {
         await setSetting(db, SYNC_KEYS.MERGE_PENDING, String(total));
       }
-      const beforeApply = await getLocalDbVersion(db);
       pulled += await applyRemoteChanges(
         db,
         diff.toApply,
@@ -513,7 +528,10 @@ export async function syncNow(
     // Someone wrote while we merged (or encoded): merge their write too before
     // uploading. Checked after encoding, which takes seconds on a big book.
     const latest = await getFileMeta(token, bookId);
-    if (latest.version !== meta.version && attempt < MAX_MERGE_ATTEMPTS) continue;
+    if (latest.version !== meta.version) {
+      if (attempt < MAX_MERGE_ATTEMPTS) continue;
+      throw new BookBusyError();
+    }
     const file = await updateBinaryFile(token, bookId, BOOK_MIME, body);
     await recordSynced(db, file.version, dbv, { bookId, siteHex, bytes: body, checkedAt, cells });
     return { pushed, pulled, peers: await peerCount(db, siteHex), uploadedFile: BOOK_FILE_NAME };

@@ -49,6 +49,10 @@ const h = vi.hoisted(() => ({
   // Runs mid-sync, to stage an edit made while a sync is in flight.
   duringUpload: null as (() => void) | null,
   duringApply: null as (() => void) | null,
+  // Runs just after a full read of the database: an edit made while it's compared.
+  afterFullRead: null as (() => void) | null,
+  // Another device saving the book between every look at it.
+  busy: false,
   copies: new Map<string, unknown>(),
   // Counts full reads of a device's database (the slow path the copy avoids).
   fullReads: 0,
@@ -133,6 +137,7 @@ vi.mock('./googleDrive', () => {
     },
     getFileMeta: async (_t: string, id: string) => {
       h.calls.push(`meta:${id}`);
+      if (h.busy) get(id).version++;
       return meta(get(id));
     },
     copyFile: async (_t: string, id: string, name: string, parent: string) => {
@@ -162,7 +167,10 @@ vi.mock('./changesets', () => {
     getLocalDbVersion: async () => h.cur!.dbv,
     exportAllChanges: async () => {
       h.fullReads++;
-      return [...h.cur!.cells.values()].map((c) => ({ ...c }));
+      const read = [...h.cur!.cells.values()].map((c) => ({ ...c }));
+      h.afterFullRead?.();
+      h.afterFullRead = null;
+      return read;
     },
     exportChangesSince: async (_db: unknown, since: number) =>
       [...h.cur!.cells.values()].filter((c) => c.db_version > since).map((c) => ({ ...c })),
@@ -306,6 +314,8 @@ beforeEach(() => {
   h.hideOnce = new Set();
   h.duringUpload = null;
   h.duringApply = null;
+  h.afterFullRead = null;
+  h.busy = false;
   h.copies = new Map();
   h.fullReads = 0;
 });
@@ -450,6 +460,25 @@ describe('single-file sync', () => {
     expect(valueOf(b, `t${BIG_MERGE_CELLS}`, 'note')).toBe(`entry ${BIG_MERGE_CELLS}`);
   });
 
+  it('never writes over a book another device keeps saving: it gives up and tries later', async () => {
+    const a = makeDevice('aa');
+    const b = makeDevice('bb');
+    edit(a, 't1', 'note', 'x');
+    await sync(a);
+    await joinSharedBook(b.db as never, book().id, 'merge');
+    await sync(b);
+    edit(b, 't2', 'note', 'B edit');
+    h.busy = true;
+    h.calls = [];
+    const { BookBusyError } = await import('./household');
+    await expect(sync(b)).rejects.toBeInstanceOf(BookBusyError);
+    expect(h.calls.filter((c) => c.startsWith('upload:'))).toEqual([]);
+    // Once the other device is done, the edit goes up.
+    h.busy = false;
+    await sync(b);
+    expect((await bookCells()).map((c) => c.val)).toContain('B edit');
+  });
+
   it('self-heals a lost write race: the loser re-uploads on its next sync', async () => {
     const a = makeDevice('aa');
     const b = makeDevice('bb');
@@ -561,6 +590,19 @@ describe('syncing from the device’s copy of the book', () => {
     await sync(a);
     expect(h.fullReads).toBe(1);
     expect(sigs(await bookCells())).toEqual(sigs([...a.cells.values()]));
+  });
+
+  it('an entry saved while a full compare reads the database still goes up', async () => {
+    const { a, b } = await pair();
+    edit(a, 't2', 'note', 'from A');
+    await sync(a);
+    // B's copy can't be trusted, so B compares its whole database; the entry is
+    // saved just after that read, before the merge.
+    b.db.meta.set(SYNC_KEYS.SYNCED_DB_VERSION, String(b.dbv - 1));
+    h.afterFullRead = () => edit(b, 't3', 'note', 'saved mid-compare');
+    await sync(b);
+    await sync(b);
+    expect((await bookCells()).map((c) => c.val)).toContain('saved mid-compare');
   });
 
   it('a full compare reads the database once, even when this device has news for the book', async () => {
