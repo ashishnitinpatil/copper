@@ -14,6 +14,18 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
+    date: '10 December 2026',
+    groups: [
+      {
+        title: 'UI fixes',
+        items: [
+          'Reload on the “New version available” notice works in every tab, including one opened with a hard refresh or one where another tab already updated. It says “Updating…” while it works.',
+          'After an update, a short note links to what’s new.',
+        ],
+      },
+    ],
+  },
+  {
     date: '9 December 2026',
     groups: [
       {
