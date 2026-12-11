@@ -1,7 +1,8 @@
 import { useAuth } from './AuthProvider';
 
 // "Stay signed in" choice: a trusted device keeps its Google session across
-// browser restarts (localStorage); otherwise it's forgotten when the tab closes.
+// browser restarts (localStorage); otherwise it's forgotten when the browser
+// closes (the hosted sign-in cookie is a session cookie; every tab shares it).
 export function TrustDeviceToggle() {
   const auth = useAuth();
   return (
@@ -16,7 +17,7 @@ export function TrustDeviceToggle() {
         <span className="font-medium text-slate-300">Trust this device (stay signed in)</span>
         <br />
         Keeps you connected across browser restarts. On a shared or public computer, leave
-        this off — your sign-in is then forgotten when you close the tab.
+        this off — your sign-in is then forgotten when you close the browser.
       </span>
     </label>
   );

@@ -2,14 +2,20 @@
 // what's new (the old version can't show it: its changelog is the old one).
 const JUST_UPDATED_KEY = 'copper-just-updated';
 
-/** True once, on the first load after reloadToUpdate. */
-export function takeJustUpdated(): boolean {
+/** Whether this load follows reloadToUpdate. Read freely; clear with clearJustUpdated. */
+export function wasJustUpdated(): boolean {
   try {
-    const was = sessionStorage.getItem(JUST_UPDATED_KEY) === '1';
-    sessionStorage.removeItem(JUST_UPDATED_KEY);
-    return was;
+    return sessionStorage.getItem(JUST_UPDATED_KEY) === '1';
   } catch {
     return false;
+  }
+}
+
+export function clearJustUpdated(): void {
+  try {
+    sessionStorage.removeItem(JUST_UPDATED_KEY);
+  } catch {
+    /* ignore */
   }
 }
 

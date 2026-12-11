@@ -260,6 +260,19 @@ async function helperToken(remember: boolean): Promise<TokenResponse | null> {
   return res.json();
 }
 
+/**
+ * The sign-in this browser already holds with the helper (its cookie), for a
+ * tab that has none of its own: with "Trust this device" off the session is
+ * kept per tab, so a second tab or the installed app would otherwise show the
+ * person signed out. Null when there's no helper or no sign-in there; throws
+ * when it couldn't tell (offline, the helper failing).
+ */
+export async function restoreFromHelper(remember: boolean): Promise<GoogleSession | null> {
+  if (!USE_HELPER) return null;
+  const token = await helperToken(remember);
+  return token ? sessionFromToken(token) : null;
+}
+
 export async function refreshGoogleToken(hint?: string, remember = false): Promise<GoogleSession | null> {
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
   if (!clientId) return null;

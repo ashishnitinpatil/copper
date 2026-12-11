@@ -14,6 +14,18 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
+    date: '11 December 2026',
+    groups: [
+      {
+        title: 'UI fixes',
+        items: [
+          'A new tab, or the installed app opened next to one, stays signed in without “Trust this device”. Your sign-in is forgotten when you close the browser.',
+          'The update notices read alike: one button for the thing to do, one word to dismiss.',
+        ],
+      },
+    ],
+  },
+  {
     date: '10 December 2026',
     groups: [
       {

@@ -2,12 +2,17 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { promptInstall, useInstall } from './install';
-import { reloadToUpdate, takeJustUpdated } from './update';
+import { clearJustUpdated, reloadToUpdate, wasJustUpdated } from './update';
 
 // The browser looks for a new version only when the app is opened fresh. A tab
 // or installed window left open for days would never hear of one, so look
 // again at most once a day: when the person comes back to it, or while it's in
 // use. Updates are rare, and each look is a request to the host.
+// Every notice here reads the same way: what happened, one filled button for
+// the thing to do, and a plain word to dismiss it.
+const PRIMARY = 'rounded-md bg-brand-500 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-400';
+const DISMISS = 'text-xs text-slate-400 hover:text-slate-200';
+
 const UPDATE_CHECK_MS = 24 * 60 * 60_000;
 
 function checkForUpdates(reg: ServiceWorkerRegistration) {
@@ -44,7 +49,10 @@ export function PwaPrompts() {
   const [installHidden, setInstallHidden] = useState(installDismissed);
   const [installHint, setInstallHint] = useState(false);
   const [updating, setUpdating] = useState(false);
-  const [justUpdated, setJustUpdated] = useState(takeJustUpdated);
+  const [justUpdated, setJustUpdated] = useState(wasJustUpdated);
+  // Shown once: cleared after the first render, not while reading it (React may
+  // run a state initializer twice).
+  useEffect(clearJustUpdated, []);
   const showInstall = canPrompt && !installHidden;
   useEffect(() => {
     if (!installHint) return;
@@ -76,14 +84,14 @@ export function PwaPrompts() {
               setUpdating(true);
               void reloadToUpdate();
             }}
-            className="rounded-md bg-brand-500 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-400 disabled:opacity-70"
+            className={`${PRIMARY} disabled:opacity-70`}
           >
             {updating ? 'Updating…' : 'Reload'}
           </button>
           <button
             type="button"
             onClick={() => setNeedRefresh(false)}
-            className="text-xs text-slate-400 hover:text-slate-200"
+            className={DISMISS}
           >
             Later
           </button>
@@ -98,14 +106,14 @@ export function PwaPrompts() {
           <Link
             to="/changelog"
             onClick={() => setJustUpdated(false)}
-            className="text-xs font-semibold text-brand-300 hover:text-brand-200"
+            className={PRIMARY}
           >
             What's new
           </Link>
           <button
             type="button"
             onClick={() => setJustUpdated(false)}
-            className="text-xs text-slate-400 hover:text-slate-200"
+            className={DISMISS}
           >
             Got it
           </button>
@@ -117,7 +125,7 @@ export function PwaPrompts() {
           <button
             type="button"
             onClick={() => setOfflineReady(false)}
-            className="text-xs text-slate-400 hover:text-slate-200"
+            className={DISMISS}
           >
             Dismiss
           </button>
@@ -129,14 +137,14 @@ export function PwaPrompts() {
           <button
             type="button"
             onClick={() => void promptInstall()}
-            className="rounded-md bg-brand-500 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-400"
+            className={PRIMARY}
           >
             Install
           </button>
           <button
             type="button"
             onClick={dismissInstall}
-            className="text-xs text-slate-400 hover:text-slate-200"
+            className={DISMISS}
           >
             Not now
           </button>
@@ -151,14 +159,14 @@ export function PwaPrompts() {
           <Link
             to="/settings#install"
             onClick={() => setInstallHint(false)}
-            className="text-xs font-semibold text-brand-300 hover:text-brand-200"
+            className={PRIMARY}
           >
             Open Settings
           </Link>
           <button
             type="button"
             onClick={() => setInstallHint(false)}
-            className="text-xs text-slate-400 hover:text-slate-200"
+            className={DISMISS}
           >
             Got it
           </button>

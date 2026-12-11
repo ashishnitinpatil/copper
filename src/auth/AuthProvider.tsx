@@ -8,14 +8,38 @@ import {
   SignInClosed,
   cancelSignIn,
   CAN_RENEW_SILENTLY,
+  restoreFromHelper,
 } from './google';
 
 const STORAGE_KEY = 'expense-tracker.auth.identities';
 // The "trust this device" preference always lives in localStorage so the device
 // remembers the user's choice across restarts. The session blob itself lives in
 // localStorage when trusted (survives a browser restart) or sessionStorage when
-// not (cleared when the tab closes — the safe default for shared machines).
+// not (cleared when the tab closes; a new tab then picks the sign-in back up
+// from the helper's session cookie, which lasts until the browser closes — see
+// SIGNED_IN_KEY. The safe default for shared machines).
 const TRUST_KEY = 'expense-tracker.auth.trust-device';
+// Set while this browser is signed in, in any tab; holds no token. A tab that
+// opens without a session of its own asks the sign-in helper only when it's
+// set, so people who never signed in don't pay a request on every open.
+const SIGNED_IN_KEY = 'expense-tracker.auth.signed-in';
+
+function setSignedInHere(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(SIGNED_IN_KEY, '1');
+    else localStorage.removeItem(SIGNED_IN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+function signedInHere(): boolean {
+  try {
+    return localStorage.getItem(SIGNED_IN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 interface StoredState {
   google: GoogleSession | null;
@@ -107,7 +131,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // the trust setting flips, which moves the blob to the right store.
   useEffect(() => {
     persistSession({ google: state.google }, trustDevice);
+    if (state.google) setSignedInHere(true);
   }, [state, trustDevice]);
+
+  // A tab opened without a session of its own (see SIGNED_IN_KEY) picks up the
+  // sign-in this browser holds, instead of showing the person signed out.
+  useEffect(() => {
+    if (!CAN_RENEW_SILENTLY || loadStored().google || !signedInHere()) return;
+    let cancelled = false;
+    restoreFromHelper(readTrustDevice())
+      .then((session) => {
+        if (cancelled) return;
+        if (session) setState((s) => (s.google ? s : { ...s, google: session }));
+        else setSignedInHere(false); // Signed out at the helper: stop asking.
+      })
+      // Couldn't tell (offline): stay signed out in this tab, ask again next open.
+      .catch((e) => console.warn('Sign-in helper restore failed:', e));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const setTrustDevice = useCallback((value: boolean) => {
     try {
@@ -138,6 +181,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOutGoogle = useCallback(() => {
     // Forget it now, not on the next render: a reload may follow straight away
     // (Sign out and erase).
+    setSignedInHere(false);
     for (const store of [localStorage, sessionStorage]) {
       try {
         store.removeItem(STORAGE_KEY);
