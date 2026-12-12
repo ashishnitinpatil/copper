@@ -8,6 +8,8 @@ import {
   ArrowLeftRight,
   Lock,
   ArrowRight,
+  Repeat,
+  History,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -26,20 +28,20 @@ interface Feature {
 const FEATURES: Feature[] = [
   {
     icon: ShieldCheck,
-    title: 'Local-first & private',
-    desc: 'Your data lives in your browser. Nothing is sent to a server we run — because there isn’t one.',
-    tag: 'on-device',
+    title: 'Private by design',
+    desc: 'Your data stays on your device. We never receive it: there’s no Copper server to send it to.',
+    tag: 'yours alone',
   },
   {
     icon: CloudUpload,
-    title: 'Sync through your own Drive',
-    desc: 'Turn on sync and Copper keeps a copy in your personal Google Drive, shared across your devices.',
+    title: 'The same on every device',
+    desc: 'Connect your Google Drive and Copper keeps a copy there, so your phone and laptop show the same entries.',
     tag: 'your Drive',
   },
   {
     icon: Coins,
     title: 'Multi-currency',
-    desc: 'Hold accounts in different currencies and see a clear per-currency total, not a muddled one.',
+    desc: 'Hold accounts in different currencies, each with its own clear total.',
     tag: 'any currency',
   },
   {
@@ -47,6 +49,18 @@ const FEATURES: Feature[] = [
     title: 'Budgets & cashflow',
     desc: 'Set monthly budgets, and see where your balance is heading over the next 30, 60 or 90 days.',
     tag: 'plan ahead',
+  },
+  {
+    icon: Repeat,
+    title: 'Repeating entries',
+    desc: 'Salary, rent and subscriptions add themselves on the day, and show up ahead of time in your forecast.',
+    tag: 'set once',
+  },
+  {
+    icon: History,
+    title: 'Undo and a full history',
+    desc: 'Undo a change you just made, and see who changed what and when — handy when two of you keep the books.',
+    tag: 'history',
   },
   {
     icon: ArrowLeftRight,
@@ -57,7 +71,7 @@ const FEATURES: Feature[] = [
   {
     icon: Lock,
     title: 'Backups you own',
-    desc: 'Export everything to a single file whenever you like — optionally locked with a password.',
+    desc: 'Download all your data as one file whenever you like, password-protected if you want.',
     tag: 'portable',
   },
 ];
@@ -72,7 +86,7 @@ const SHOTS: { src: string; alt: string; title: string; desc: string }[] = [
   {
     src: '/screens/transactions.webp',
     alt: 'The Transactions page: entries grouped by day, with filters and a search box',
-    title: 'Every entry, findable',
+    title: 'Find any entry',
     desc: 'Filter by account, category, tag or dates, or just search “coffee” — typos and all.',
   },
 ];
@@ -89,7 +103,7 @@ const OWED: { title: string; desc: string }[] = [
   },
   {
     title: 'Loans',
-    desc: 'Each payment is split into principal and interest the way your bank does it, flat or reducing rate, so what’s still owed matches your statement.',
+    desc: 'Each payment is split into what pays down the loan and what’s interest, the way your bank does it, so what you still owe matches your statement.',
   },
 ];
 
@@ -101,11 +115,11 @@ const SHARE_STEPS: { title: string; desc: string }[] = [
   },
   {
     title: 'Invite your partner',
-    desc: 'One of you shares the book with the other’s Google account and sends them a link.',
+    desc: 'One of you shares it with the other’s Google account and sends them a link.',
   },
   {
     title: 'Connect, and go',
-    desc: 'The other opens the link and picks the book once. From then on, changes merge both ways.',
+    desc: 'The other opens the link and accepts. From then on, you both see each other’s entries.',
   },
 ];
 
@@ -123,12 +137,12 @@ const FAQ: { q: string; a: string; link?: { to: string; label: string } }[] = [
   },
   {
     q: 'Can my partner and I use it together?',
-    a: 'Yes. You each sign in with your own Google account and share one book through Drive, so entries from either phone show up for both.',
+    a: 'Yes. You each sign in with your own Google account and share one set of finances through Drive, so entries from either phone show up for both.',
     link: { to: '/for-couples', label: 'Copper for couples' },
   },
   {
     q: 'Can it keep track of credit cards and loans?',
-    a: 'Yes. Copper works out each card bill and its due date, follows purchases paid in instalments, and splits loan payments into principal and interest. All of them show up ahead of time in the Cashflow forecast.',
+    a: 'Yes. Copper works out each card bill and its due date, follows purchases paid in instalments, and splits loan payments into what pays down the loan and what’s interest. All of them show up ahead of time in the Cashflow forecast.',
   },
   {
     q: 'Does it work on my phone, and offline?',
@@ -201,15 +215,15 @@ export function Landing() {
             className="h-24 w-24 drop-shadow-[0_14px_30px_rgba(0,0,0,0.55)]"
           />
           <p className="mt-8 font-mono text-xs uppercase tracking-[0.32em] text-[#D58A4F]">
-            Expense tracker · Local-first
+            Personal finance · Private
           </p>
           <h1 className="mt-4 font-display text-5xl font-semibold leading-[1.05] text-[#F6EDE3] sm:text-6xl">
             Money that stays yours.
           </h1>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-[#C9B19A]">
-            Copper is a tracker for everyday spending that lives on your device and
-            your own Google Drive — no servers, no sign-up, no one looking over your
-            shoulder.
+            Copper keeps track of your money: what you spend, your accounts and cards,
+            your loans and your budgets. It’s stored on your device, and in your own
+            Google Drive if you like. We never see it, and there’s no account to create.
           </p>
           <div className="mt-9 flex flex-col items-center gap-3 sm:flex-row">
             <CopperButton to="/welcome" variant="solid">
@@ -258,7 +272,7 @@ export function Landing() {
             Only what’s yours
           </p>
           <h2 className="mt-3 font-display text-3xl font-semibold leading-tight text-[#2A1B12] sm:text-4xl">
-            Enough to hold your whole picture — and nothing that phones home.
+            Everything you need to keep track of your money, and nothing that watches you.
           </h2>
         </div>
 
@@ -375,13 +389,13 @@ export function Landing() {
             Made for two
           </p>
           <h2 className="mt-4 font-display text-4xl font-semibold leading-[1.08] text-[#F6EDE3] sm:text-5xl">
-            One book, kept by two.
+            One set of finances, kept by two.
           </h2>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-[#C9B19A]">
-            Copper began as a way to track money together. You and your partner each sign
-            in with your own Google account and share one book in Drive — then every
-            entry, from either phone, shows up for both. No shared password, no server in
-            between, and it still works offline.
+            Copper began as a way to track money together, and works just as well on your
+            own. You and your partner each sign in with your own Google account and share
+            your finances through Drive — then every entry, from either phone, shows up for
+            both. No shared password, no one in between, and it still works offline.
           </p>
           <ol className="mt-11 grid gap-4 text-left sm:grid-cols-3">
             {SHARE_STEPS.map((s, i) => (
@@ -429,7 +443,7 @@ export function Landing() {
           </p>
           <p className="mt-4 text-base leading-relaxed text-[#5C4B3B]">
             The AI is in how Copper is <em>built</em>, not in who sees your money. No AI,
-            and no one else, ever reads your book.
+            and no one else, ever reads your entries.
           </p>
         </div>
       </section>
@@ -480,7 +494,7 @@ export function Landing() {
         <footer className="mt-16 flex flex-col items-center gap-3 font-mono text-xs tracking-wide text-[#7A6551]">
           <span className="flex items-center gap-2">
             <img src="/icon.svg" alt="" aria-hidden className="h-4 w-4 opacity-80" />
-            Copper — a local-first personal-finance app
+            Copper — a free, private money tracker
           </span>
           <span className="flex flex-wrap justify-center gap-x-4 gap-y-2">
             <Link to="/for-couples" className="hover:text-[#33241A]">For couples</Link>

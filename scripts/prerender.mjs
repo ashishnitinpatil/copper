@@ -19,13 +19,13 @@ const PAGES = [
     route: '/for-couples',
     file: 'dist/for-couples.html',
     description:
-      'A free expense tracker for couples: you and your partner each sign in with your own Google account and keep one shared book, from either phone. No sign-up, no server.',
+      'A free money tracker for couples: you and your partner each sign in with your own Google account and keep one shared book, from either phone. No sign-up, no server.',
   },
   {
     route: '/from-monefy',
     file: 'dist/from-monefy.html',
     description:
-      'Move from Monefy to Copper: import your Monefy CSV export with its accounts, categories and transfers, check it before saving, then catch up from a bank statement.',
+      'A free Monefy alternative. Move from Monefy to Copper: import your Monefy CSV export with its accounts, categories and transfers, check it before saving, then catch up from a bank statement.',
   },
   {
     route: '/privacy',
@@ -35,7 +35,7 @@ const PAGES = [
   {
     route: '/terms',
     file: 'dist/terms.html',
-    description: 'The terms for using Copper, a free, local-first expense tracker.',
+    description: 'The terms for using Copper, a free, private personal finance tracker.',
   },
   {
     route: '/changelog',
