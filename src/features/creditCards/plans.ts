@@ -16,7 +16,8 @@ export interface Instalment {
   statement: string;
   principal: number;
   interest: number;
-  /** The processing fee, on the first statement only. */
+  /** The processing fee, on the first statement — only for plans from before
+   *  the fee went on the card when the plan starts (see feeAtStart). */
   fee: number;
   /** Settled early: everything left, billed at once, without interest. */
   settled?: boolean;
@@ -26,7 +27,17 @@ type PlanTerms = Pick<
   CardPlan,
   'principal_minor' | 'months' | 'rate_bp' | 'method' | 'fee_minor' | 'first_statement' | 'settled_on'
 > &
-  Partial<Pick<CardPlan, 'interest_upfront' | 'share_bp'>>;
+  Partial<Pick<CardPlan, 'interest_upfront' | 'share_bp' | 'created_at'>>;
+
+// Plans made from this moment on put the processing fee on the card when the
+// plan starts, dated with its entry, as banks charge it. Older plans keep it on
+// the first statement, where it may already have been added. created_at is a UTC
+// timestamp, so this is one too (the start of 13 December 2026 in India).
+const FEE_AT_START_FROM = '2026-12-12T18:30:00.000Z';
+
+/** Whether the fee goes on the card when the plan starts. A plan not saved yet (no created_at) does. */
+export const feeAtStart = (plan: Partial<Pick<CardPlan, 'created_at'>>) =>
+  plan.created_at == null || plan.created_at >= FEE_AT_START_FROM;
 
 /**
  * Whether the bank puts all the interest on the card when the plan starts (as
@@ -55,7 +66,7 @@ export function planSchedule(plan: PlanTerms, statementDay: number): Instalment[
   let interestSoFar = 0;
   for (let i = 0; i < plan.months && owed > 0; i++) {
     const statement = dueDateAfter(plan.first_statement, i, statementDay);
-    const fee = i === 0 ? plan.fee_minor : 0;
+    const fee = i === 0 && !feeAtStart(plan) ? plan.fee_minor : 0;
     if (plan.settled_on && statement >= plan.settled_on) {
       out.push({ n: i + 1, statement, principal: owed, interest: 0, fee, settled: true });
       break;

@@ -2,7 +2,7 @@ import type { DB } from '@/db/wasm';
 import type { Account } from '@/db/types';
 import { toDateString } from '@/lib/dates';
 import { listCardPlans, type CardPlanInfo } from '@/db/queries/cardPlans';
-import { interestUpfront, planSchedule, totalInterest, unbilledAfter } from './plans';
+import { feeAtStart, interestUpfront, planSchedule, totalInterest, unbilledAfter } from './plans';
 import { dueDateAfter } from '@/features/loans/loanMath';
 
 export interface StatementInfo {
@@ -95,6 +95,8 @@ function planCycleShare(plans: CardPlanInfo[], start: string, end: string, today
     const upfront = interestUpfront(plan);
     if (plan.tx_date >= start && plan.tx_date <= end) {
       share -= plan.principal_minor + (upfront ? totalInterest(plan, plan.statement_day) : 0);
+      // The fee goes on with the entry; until that day comes, it isn't an entry yet.
+      if (feeAtStart(plan) && plan.tx_date > today) share += plan.fee_minor;
     }
     for (const i of planSchedule(plan, plan.statement_day)) {
       if (i.statement < start || i.statement > end) continue;

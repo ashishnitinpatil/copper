@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input, Select } from '@/components/ui/Input';
@@ -16,6 +16,7 @@ import {
 } from '@/db/queries/cardPlans';
 import {
   bpToMonthlyRate,
+  feeAtStart,
   instalmentAmount,
   interestUpfront,
   monthlyRateToBp,
@@ -28,6 +29,21 @@ import { dueDateAfter, nextDueDate } from '@/features/loans/loanMath';
 import { formatMoney, fromMinor, parseAmount } from '@/lib/money';
 import { parseDateString, toDateString } from '@/lib/dates';
 
+/** Shown by a dialog whose Save was pressed with the plan form half filled. */
+export function PlanIncomplete() {
+  return (
+    <p role="alert" className="text-xs text-danger">
+      The instalment plan isn’t complete. Finish it, or choose “Don’t pay in instalments”.
+    </p>
+  );
+}
+
+export interface PendingPlan {
+  /** False while the form is incomplete: Save waits rather than drop it. */
+  valid: boolean;
+  save: () => Promise<void>;
+}
+
 interface Props {
   /** The card the entry is on. */
   card: Account;
@@ -37,6 +53,14 @@ interface Props {
   amount: number;
   /** The entry's date. */
   date: string;
+  /**
+   * The plan being started or changed, saved by the dialog's own Save after
+   * the entry (null while no plan form is open). One Save for both: two made
+   * people unsure whether skipping one lost the other.
+   */
+  onPending: (plan: PendingPlan | null) => void;
+  /** Open with the plan form showing (for an entry with no plan yet). */
+  startEditing?: boolean;
 }
 
 const shortDate = (s: string) =>
@@ -91,12 +115,12 @@ export function usePlanDeleteWarning(entryId: string | undefined) {
  * a loan on the card), and later see how far along it is, change it, or settle
  * the rest early.
  */
-export function InstalmentPlanSection({ card, transactionId, amount, date }: Props) {
+export function InstalmentPlanSection({ card, transactionId, amount, date, onPending, startEditing }: Props) {
   const planQ = useQuery(
     useCallback((d) => getPlanForTransaction(d, transactionId), [transactionId]),
     { deps: ['card_plans', 'transactions', 'accounts'] },
   );
-  const [mode, setMode] = useState<'idle' | 'edit' | 'settle'>('idle');
+  const [mode, setMode] = useState<'idle' | 'edit' | 'settle'>(startEditing ? 'edit' : 'idle');
   const plan = planQ.data;
   if (planQ.loading && plan == null) return null;
 
@@ -129,6 +153,7 @@ export function InstalmentPlanSection({ card, transactionId, amount, date }: Pro
           amount={amount}
           date={date}
           plan={plan}
+          onPending={onPending}
           onDone={() => setMode('idle')}
         />
       )}
@@ -189,6 +214,7 @@ function PlanForm({
   amount,
   date,
   plan,
+  onPending,
   onDone,
 }: Props & { plan: CardPlanInfo | null; onDone: () => void }) {
   const db = useDB();
@@ -213,7 +239,9 @@ function PlanForm({
   const [shareInput, setShareInput] = useState(plan?.share_bp ? String(plan.share_bp / 100) : '3');
   const [feeInput, setFeeInput] = useState(plan?.fee_minor ? String(fromMinor(plan.fee_minor, currency)) : '');
   const [first, setFirst] = useState(plan?.first_statement ?? firstChoices[0]);
-  const [addPast, setAddPast] = useState(false);
+  // Unset: ticked while no statement has closed since the entry (its charges
+  // can't be in Copper yet); left off for an older one, whose may be.
+  const [addPastChoice, setAddPast] = useState<boolean | null>(null);
   // null: follow the method (flat plans usually have all their interest put on at the start).
   const [upfrontChoice, setUpfrontChoice] = useState<boolean | null>(plan ? interestUpfront(plan) : null);
   const [busy, setBusy] = useState(false);
@@ -240,6 +268,7 @@ function PlanForm({
         first_statement: first,
         settled_on: null,
         share_bp: shareBp,
+        created_at: plan?.created_at,
       }
     : null;
   const upfront = upfrontChoice ?? method === 'flat';
@@ -249,31 +278,35 @@ function PlanForm({
   // already. That may be in Copper some other way, so it's only added on request.
   const pastStatements = !plan ? schedule.filter((i) => i.statement <= today) : [];
   const upfrontCharged = !plan && upfront && totalInterest > 0 && date <= today;
-  const pastFee = pastStatements.some((i) => i.fee > 0);
+  // The fee goes on the card when the plan starts: charged already, for an entry dated today or before.
+  const pastFee = !plan && fee != null && fee > 0 && date <= today;
   const pastCharges = upfrontCharged || pastFee || (!upfront && pastStatements.some((i) => i.interest > 0));
   const skipThrough = [date, ...pastStatements.map((i) => i.statement)].sort().pop()!;
+  const addPast = addPastChoice ?? pastStatements.length === 0;
   const money = (n: number) => formatMoney(n, currency);
 
+  // Saved by the dialog's Save (see Props.onPending), with whatever the form holds then.
   const save = async () => {
     if (!terms) return;
-    setBusy(true);
-    try {
-      if (plan) {
-        await updateCardPlan(db, plan.id, terms);
-      } else {
-        await createCardPlan(db, {
-          ...terms,
-          card_id: card.id,
-          transaction_id: transactionId,
-          interest_upfront: upfront ? 1 : 0,
-          billedThrough: pastCharges && !addPast ? skipThrough : '',
-        });
-      }
-      onDone();
-    } finally {
-      setBusy(false);
+    if (plan) {
+      await updateCardPlan(db, plan.id, terms);
+    } else {
+      await createCardPlan(db, {
+        ...terms,
+        card_id: card.id,
+        transaction_id: transactionId,
+        interest_upfront: upfront ? 1 : 0,
+        billedThrough: pastCharges && !addPast ? skipThrough : '',
+      });
     }
   };
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const ready = !!terms;
+  useEffect(() => {
+    onPending({ valid: ready, save: () => saveRef.current() });
+  }, [ready, onPending]);
+  useEffect(() => () => onPending(null), [onPending]);
 
   const remove = async () => {
     if (!plan) return;
@@ -363,7 +396,7 @@ function PlanForm({
         <p className="text-xs text-slate-400">
           <span className="font-medium text-slate-200">{paymentsText(terms, statementDay, money)}</span>
           {totalInterest > 0 ? ` · ${money(totalInterest)} interest in all` : ' · no interest'}
-          {fee ? ` · ${money(fee)} fee on the first statement` : ''}.
+          {fee ? ` · ${money(fee)} processing fee${terms && feeAtStart(terms) ? ', on the card when the plan starts' : ' on the first statement'}` : ''}.
           {totalInterest > 0 && (upfront ? ' All the interest goes on the card at the start.' : ' Each statement adds its interest to the card.')}
         </p>
       )}
@@ -400,6 +433,7 @@ function PlanForm({
         </label>
       )}
 
+      <p className="text-xs text-slate-400">{plan ? 'Changes are saved' : 'The plan starts'} when you save the entry.</p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {plan ? (
           <Button size="sm" variant="ghost" onClick={remove} disabled={busy}>
@@ -408,14 +442,9 @@ function PlanForm({
         ) : (
           <span />
         )}
-        <div className="flex gap-2">
-          <Button size="sm" variant="ghost" onClick={onDone} disabled={busy}>
-            Cancel
-          </Button>
-          <Button size="sm" onClick={save} disabled={busy || !valid}>
-            {plan ? 'Save plan' : 'Start plan'}
-          </Button>
-        </div>
+        <Button size="sm" variant="ghost" onClick={onDone} disabled={busy}>
+          {plan ? 'Keep the plan as it was' : 'Don’t pay in instalments'}
+        </Button>
       </div>
       {plan && (
         <p className="text-[11px] text-slate-500">

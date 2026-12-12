@@ -14,6 +14,23 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
+    date: '13 December 2026',
+    groups: [
+      {
+        title: 'Credit cards',
+        items: [
+          'When you add spending on a card, you can tick “Pay in instalments” and set up the monthly plan straight away.',
+          'An instalment plan is now saved together with its purchase, so there’s just one Save.',
+          'The processing fee (the one-off charge some banks make for instalments) now shows on the card the day the plan starts, as your bank charges it. Plans you set up earlier keep showing it on their first statement.',
+        ],
+      },
+      {
+        title: 'Website',
+        items: ['The home page now covers everything Copper does: spending, accounts, cards, loans and budgets.'],
+      },
+    ],
+  },
+  {
     date: '12 December 2026',
     groups: [
       {

@@ -38,7 +38,7 @@ import {
 } from '@/db/queries/tags';
 import { TagChip, TagPicker } from '@/components/ui/TagPicker';
 import { EntityHistory } from './Activity';
-import { InstalmentPlanSection, usePlanDeleteWarning } from './InstalmentPlanSection';
+import { InstalmentPlanSection, PlanIncomplete, usePlanDeleteWarning, type PendingPlan } from './InstalmentPlanSection';
 import { TransferModal } from './TransferModal';
 import { NoteSuggestions, usePastNotes } from '@/components/NoteSuggestions';
 import { suggestNotes } from '@/lib/noteSuggestions';
@@ -154,6 +154,28 @@ export function Transactions() {
     }
   };
   const db = useDB();
+
+  // `?entry=<id>` opens that entry (`?edit=` is the Recurring tab's, for a rule); with `&plan=1`, its instalment plan form too
+  // (Add, with "Pay in instalments" on, saves the entry and comes here).
+  const [planFirst, setPlanFirst] = useState(false);
+  const openId = searchParams.get('entry');
+  const wantPlan = searchParams.get('plan') === '1';
+  useEffect(() => {
+    if (!openId) return;
+    void listTransactions(db, { id: openId, limit: 1 }).then(([t]) => {
+      if (!t) return;
+      setPlanFirst(wantPlan);
+      setEditing(t);
+    });
+    setSearchParams(
+      (p) => {
+        p.delete('entry');
+        p.delete('plan');
+        return p;
+      },
+      { replace: true },
+    );
+  }, [openId, wantPlan, db, setSearchParams]);
   // Results are remembered (cacheKey), so coming back shows the page at once
   // while it refreshes.
   const accountsQuery = useQuery(useCallback((db) => listAccounts(db, false), []), {
@@ -884,7 +906,11 @@ export function Transactions() {
         accounts={accountsQuery.data ?? []}
         categories={categoriesQuery.data ?? []}
         tags={tagsQuery.data ?? []}
-        onClose={() => setEditing(null)}
+        planFirst={planFirst}
+        onClose={() => {
+          setEditing(null);
+          setPlanFirst(false);
+        }}
       />
       <TransferModal
         open={showTransfer || (editing?.kind === 'transfer' && !isLoanPayment(editing))}
@@ -967,10 +993,12 @@ interface EditModalProps {
   accounts: import('@/db/types').Account[];
   categories: import('@/db/types').Category[];
   tags: Tag[];
+  /** Open with the instalment plan form showing. */
+  planFirst?: boolean;
   onClose: () => void;
 }
 
-function EditTransactionModal({ open, existing, accounts, categories, tags, onClose }: EditModalProps) {
+function EditTransactionModal({ open, existing, accounts, categories, tags, planFirst, onClose }: EditModalProps) {
   const db = useDB();
   const [form, setForm] = useState({
     account_id: '',
@@ -983,6 +1011,12 @@ function EditTransactionModal({ open, existing, accounts, categories, tags, onCl
   const [tagIds, setTagIds] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
   const planWarning = usePlanDeleteWarning(open ? existing?.id : undefined);
+  const [pendingPlan, setPendingPlan] = useState<PendingPlan | null>(null);
+  const [planIncomplete, setPlanIncomplete] = useState(false);
+  const onPendingPlan = useCallback((p: PendingPlan | null) => {
+    setPendingPlan(p);
+    setPlanIncomplete(false);
+  }, []);
   const pastNotes = usePastNotes(form.kind, open);
   const noteSuggestions = useMemo(() => suggestNotes(pastNotes.data ?? [], form.note), [pastNotes.data, form.note]);
 
@@ -1028,6 +1062,10 @@ function EditTransactionModal({ open, existing, accounts, categories, tags, onCl
 
   const handleSave = async () => {
     if (!amount) return;
+    if (pendingPlan && !pendingPlan.valid) {
+      setPlanIncomplete(true);
+      return;
+    }
     setSubmitting(true);
     try {
       await updateTransaction(db, existing.id, {
@@ -1039,6 +1077,7 @@ function EditTransactionModal({ open, existing, accounts, categories, tags, onCl
         note: form.note || null,
       });
       await setTransactionTags(db, existing.id, [...tagIds]);
+      await pendingPlan?.save();
       onClose();
     } finally {
       setSubmitting(false);
@@ -1126,10 +1165,13 @@ function EditTransactionModal({ open, existing, accounts, categories, tags, onCl
               transactionId={existing.id}
               amount={-existing.amount_minor}
               date={existing.occurred_on}
+              startEditing={planFirst}
+              onPending={onPendingPlan}
             />
           );
         })()}
         {planWarning.warning}
+        {planIncomplete && <PlanIncomplete />}
         <div className="flex items-center justify-between gap-2 pt-2">
           <Button variant="danger" size="sm" onClick={handleDelete} disabled={submitting}>
             {planWarning.confirming ? 'Delete anyway' : 'Delete'}

@@ -107,6 +107,8 @@ async function withLinkedRows(db: DB, ids: string[]): Promise<string[]> {
 }
 
 export interface TransactionFilter {
+  /** Just this entry. */
+  id?: string;
   accountId?: string;
   categoryId?: string;
   tagId?: string;
@@ -293,6 +295,10 @@ export async function listTransactions(
   const where: string[] = [];
   const params: (string | number)[] = [];
 
+  if (filter.id) {
+    where.push('t.id = ?');
+    params.push(filter.id);
+  }
   if (filter.accountId) {
     where.push('t.account_id = ?');
     params.push(filter.accountId);

@@ -34,10 +34,17 @@ describe('card instalment plans', () => {
     expect(free.reduce((n, i) => n + i.principal, 0)).toBe(1_000_000);
   });
 
-  it('the fee comes on the first statement', () => {
-    const s = planSchedule({ ...plan, fee_minor: 10_500 }, 3);
+  it('a plan from before 13 December 2026 has its fee on the first statement', () => {
+    const s = planSchedule({ ...plan, fee_minor: 10_500, created_at: '2026-11-01T09:00:00.000Z' }, 3);
     expect(s[0].fee).toBe(10_500);
     expect(s[1].fee).toBe(0);
+  });
+
+  it('a newer plan puts its fee on the card when it starts, so no statement adds it again', () => {
+    for (const created_at of ['2026-12-12T22:58:23.725Z', undefined]) {
+      const s = planSchedule({ ...plan, fee_minor: 10_500, created_at }, 3);
+      expect(s.every((i) => i.fee === 0)).toBe(true);
+    }
   });
 
   it('what is left to bill after a statement', () => {

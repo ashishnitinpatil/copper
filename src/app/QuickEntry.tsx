@@ -90,6 +90,9 @@ export function QuickEntry() {
   const [receivedTouched, setReceivedTouched] = useState(false);
   const [note, setNote] = useState('');
   const [repeat, setRepeat] = useState('');
+  // Spending on a card the bank turns into monthly instalments: after saving,
+  // the entry opens with its plan form.
+  const [instalments, setInstalments] = useState(false);
   // Selected tags persist across saves — tagging many entries on the same trip
   // shouldn't mean re-picking the tag every time.
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
@@ -181,6 +184,7 @@ export function QuickEntry() {
   }, [accounts, accountId, toId]);
 
   const account = accounts.find((a) => a.id === accountId) ?? null;
+  const offerInstalments = mode === 'expense' && account?.type === 'credit_card' && !repeat;
   const toAccount = accounts.find((a) => a.id === toId) ?? null;
   const currency = account?.currency ?? defaultCurrency;
   const meta = getCurrency(currency);
@@ -408,6 +412,10 @@ export function QuickEntry() {
       });
       if (selectedTags.size > 0) {
         await setTransactionTags(db, txId, [...selectedTags]);
+      }
+      if (offerInstalments && instalments) {
+        navigate(`/transactions?entry=${encodeURIComponent(txId)}&plan=1`);
+        return;
       }
       showSaved({ label: amountLabel, txId, ruleId: null }, categoryId);
     } finally {
@@ -761,6 +769,17 @@ export function QuickEntry() {
               </label>
             )}
           </div>
+          {offerInstalments && (
+            <label className="flex items-center gap-2 text-sm text-slate-300">
+              <input
+                type="checkbox"
+                checked={instalments}
+                onChange={(e) => setInstalments(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-brand-500 focus:ring-brand-400"
+              />
+              Pay in instalments (you’ll set up the plan next)
+            </label>
+          )}
           <div className="grid grid-cols-4 gap-2">
             {KEYS.map((k, i) => (
               <button

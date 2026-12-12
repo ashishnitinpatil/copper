@@ -1,5 +1,5 @@
-import { InstalmentPlanSection, usePlanDeleteWarning } from './InstalmentPlanSection';
-import { useEffect, useMemo, useState } from 'react';
+import { InstalmentPlanSection, PlanIncomplete, usePlanDeleteWarning, type PendingPlan } from './InstalmentPlanSection';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DateField } from '@/components/ui/DateField';
 import { accountOptions } from '@/components/accountOptions';
 import { Button } from '@/components/ui/Button';
@@ -65,6 +65,12 @@ export function TransferModal({ open, accounts, onClose, transferId, draft, onCr
   const [savedFrom, setSavedFrom] = useState<{ id: string; account: string; amount: number; date: string } | null>(null);
   const editing = !!transferId;
   const planWarning = usePlanDeleteWarning(open && editing && loadedFor === transferId ? savedFrom?.id : undefined);
+  const [pendingPlan, setPendingPlan] = useState<PendingPlan | null>(null);
+  const [planIncomplete, setPlanIncomplete] = useState(false);
+  const onPendingPlan = useCallback((p: PendingPlan | null) => {
+    setPendingPlan(p);
+    setPlanIncomplete(false);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -138,6 +144,10 @@ export function TransferModal({ open, accounts, onClose, transferId, draft, onCr
 
   const handleSubmit = async () => {
     if (!valid) return;
+    if (pendingPlan && !pendingPlan.valid) {
+      setPlanIncomplete(true);
+      return;
+    }
     setSubmitting(true);
     try {
       const input = {
@@ -148,8 +158,10 @@ export function TransferModal({ open, accounts, onClose, transferId, draft, onCr
         occurred_on: date,
         note: note.trim() || null,
       };
-      if (transferId) await updateTransfer(db, transferId, input);
-      else {
+      if (transferId) {
+        await updateTransfer(db, transferId, input);
+        await pendingPlan?.save();
+      } else {
         await createTransfer(db, input);
         onCreated?.();
       }
@@ -235,10 +247,17 @@ export function TransferModal({ open, accounts, onClose, transferId, draft, onCr
             const card = editing && savedFrom ? accounts.find((a) => a.id === savedFrom.account) : undefined;
             if (card?.type !== 'credit_card') return null;
             return (
-              <InstalmentPlanSection card={card} transactionId={savedFrom!.id} amount={savedFrom!.amount} date={savedFrom!.date} />
+              <InstalmentPlanSection
+                card={card}
+                transactionId={savedFrom!.id}
+                amount={savedFrom!.amount}
+                date={savedFrom!.date}
+                onPending={onPendingPlan}
+              />
             );
           })()}
           {planWarning.warning}
+          {planIncomplete && <PlanIncomplete />}
           <div className="flex items-center justify-between gap-2 pt-2">
             {editing ? (
               <Button variant="danger" onClick={handleDelete} disabled={submitting}>

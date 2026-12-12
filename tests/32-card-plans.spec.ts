@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { APP_DB, appSql, resetAndLoad, waitForDB, reloadAfterWrites } from './helpers';
 
 // A card with its statement on the 3rd, due on the 18th, paid from Cash.
@@ -26,6 +26,13 @@ async function cardWithSpending(page: Page) {
   return cash;
 }
 
+// The plan is saved with the entry: Save closes the dialog, so open the entry again.
+async function saveAndReopen(page: Page, dialog: Locator, row: string) {
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await page.locator('main li', { hasText: row, hasNotText: /Interest|Processing fee/ }).first().click();
+}
+
 test.describe('Card instalment plans', () => {
   test('a balance transfer: a share each month, the rest on the last bill', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-11-12T09:00:00'));
@@ -39,7 +46,7 @@ test.describe('Card instalment plans', () => {
     await expect(dialog.getByLabel('Interest rate (%)')).toHaveCount(0);
     await expect(dialog.getByLabel('Each month (% of the amount)')).toHaveValue('3');
     await expect(dialog.getByText('₹360.00 a month for 11 months, then ₹8,040.00 · no interest')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Start plan' }).click();
+    await saveAndReopen(page, dialog, 'Laptop');
     await expect(dialog.getByText('Instalments · 1 of 12 billed')).toBeVisible();
     await expect(dialog.getByText('₹360.00 a month for 11 months, then ₹8,040.00 · 3% a month · no interest')).toBeVisible();
     await expect(dialog.getByText('₹11,640.00')).toBeVisible();
@@ -75,7 +82,7 @@ test.describe('Card instalment plans', () => {
     await expect(dialog.getByLabel('Amount converted')).toHaveValue('12000');
     await dialog.getByLabel('Months').fill('12');
     await expect(dialog.getByText('₹1,000.00 a month · no interest')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Start plan' }).click();
+    await saveAndReopen(page, dialog, 'Laptop');
     await expect(dialog.getByText('Instalments · 1 of 12 billed')).toBeVisible();
     await expect(dialog.getByText('₹11,000.00')).toBeVisible();
 
@@ -147,7 +154,7 @@ test.describe('Card instalment plans', () => {
     await dialog.getByLabel('Processing fee').fill('105');
     // 0.89% a month on what's left, over 48 months.
     await expect(dialog.getByText(/₹123\.31 a month/)).toBeVisible();
-    await dialog.getByRole('button', { name: 'Start plan' }).click();
+    await saveAndReopen(page, dialog, 'Loan on card');
     await expect(dialog.getByText('Instalments · 0 of 48 billed')).toBeVisible();
     // Deleting the transfer would end the plan: asked once first.
     await dialog.getByRole('button', { name: 'Delete transfer' }).click();
@@ -187,6 +194,93 @@ test.describe('Card instalment plans', () => {
     expect(await appSql(page, "SELECT count(*) FROM transactions WHERE id IN ('loanOut', 'loanIn')")).toEqual([[0]]);
   });
 
+  test('one Save keeps the entry and its plan; a half-filled plan holds Save and says why', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-12T09:00:00'));
+    await cardWithSpending(page);
+    await page.goto('/transactions');
+    await page.locator('main li', { hasText: 'Laptop' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit transaction' });
+    await dialog.getByLabel('Note').fill('Laptop for work');
+    await dialog.getByRole('button', { name: 'Pay in instalments…' }).click();
+    await expect(dialog.getByText('The plan starts when you save the entry.')).toBeVisible();
+    await dialog.getByLabel('Months').fill('');
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('The instalment plan isn’t complete');
+    expect(await appSql(page, 'SELECT count(*) FROM card_plans')).toEqual([[0]]);
+    await dialog.getByLabel('Months').fill('12');
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(await appSql(page, "SELECT note FROM transactions WHERE id = 'laptop'")).toEqual([['Laptop for work']]);
+    expect(await appSql(page, "SELECT months FROM card_plans WHERE transaction_id = 'laptop'")).toEqual([[12]]);
+
+    // Opening the form and backing out keeps nothing.
+    await page.locator('main li', { hasText: 'Groceries run' }).click();
+    await dialog.getByRole('button', { name: 'Pay in instalments…' }).click();
+    await dialog.getByRole('button', { name: 'Don’t pay in instalments' }).click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(await appSql(page, 'SELECT count(*) FROM card_plans')).toEqual([[1]]);
+  });
+
+  test('adding spending on a card can go straight to its instalment plan', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-12T09:00:00'));
+    await cardWithSpending(page);
+    await appSql(page, "UPDATE accounts SET is_main = (id = 'card')");
+    await reloadAfterWrites(page, '/add');
+    await waitForDB(page);
+    const option = page.getByRole('checkbox', { name: /Pay in instalments/ });
+    // Not for a repeating entry: each one would be its own plan.
+    await expect(option).toBeVisible();
+    await page.getByLabel('Repeat', { exact: true }).selectOption({ label: 'Repeats monthly' });
+    await expect(option).toHaveCount(0);
+    await page.getByLabel('Repeat', { exact: true }).selectOption({ label: 'Doesn’t repeat' });
+    await page.keyboard.type('24000');
+    await option.check();
+    await page.getByRole('button', { name: /Shopping/ }).first().click();
+
+    const dialog = page.getByRole('dialog', { name: 'Edit transaction' });
+    await expect(dialog.getByLabel('Amount converted')).toHaveValue('24000');
+    await dialog.getByLabel('Months').fill('12');
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(await appSql(page, 'SELECT principal_minor, months FROM card_plans')).toEqual([[2_400_000, 12]]);
+  });
+
+  test('a new plan puts its processing fee on the card straight away, dated with the purchase', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-01-12T09:00:00'));
+    await cardWithSpending(page);
+    await appSql(
+      page,
+      "INSERT INTO transactions (id, account_id, amount_minor, kind, occurred_on, note, created_at) VALUES ('tv', 'card', -600000, 'expense', '2027-01-05', 'TV', '2027-01-05')",
+    );
+    await reloadAfterWrites(page, '/transactions');
+    await waitForDB(page);
+    await page.locator('main li', { hasText: 'TV' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit transaction' });
+    await dialog.getByRole('button', { name: 'Pay in instalments…' }).click();
+    await dialog.getByLabel('Months').fill('6');
+    await dialog.getByLabel('Processing fee').fill('105');
+    await expect(dialog.getByText(/fee, on the card when the plan starts/)).toBeVisible();
+    // No statement has closed since the purchase: the fee can't be in Copper yet, so it's added.
+    await expect(dialog.getByRole('checkbox', { name: /Also add the fee/ })).toBeChecked();
+    await saveAndReopen(page, dialog, 'TV');
+    await expect(dialog.getByText(/Instalments · 0 of 6/)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    await reloadAfterWrites(page);
+    await waitForDB(page);
+    await page.waitForFunction(() => !!(window as { __copperDb?: unknown }).__copperDb);
+    const fee = () => appSql(page, "SELECT amount_minor, occurred_on, note FROM transactions WHERE id LIKE 'plan:%'");
+    await expect.poll(fee).toEqual([[-10500, '2027-01-05', 'Processing fee · TV']]);
+
+    // The first statement (3 Feb) bills an instalment, and doesn't add the fee again.
+    await page.clock.setFixedTime(new Date('2027-02-10T09:00:00'));
+    await reloadAfterWrites(page);
+    await waitForDB(page);
+    await page.waitForFunction(() => !!(window as { __copperDb?: unknown }).__copperDb);
+    expect(await fee()).toEqual([[-10500, '2027-01-05', 'Processing fee · TV']]);
+  });
+
   test('a flat plan: all the interest goes on the card at the start, as the bank books it', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-11-12T09:00:00'));
     await cardWithSpending(page);
@@ -203,7 +297,7 @@ test.describe('Card instalment plans', () => {
     await expect(dialog.getByText(/₹1,120\.00 a month · ₹1,440\.00 interest in all/)).toBeVisible();
     // The purchase was before the 3 Nov statement: the bank has charged it already.
     await dialog.getByRole('checkbox', { name: /Also add the interest/ }).check();
-    await dialog.getByRole('button', { name: 'Start plan' }).click();
+    await saveAndReopen(page, dialog, 'Laptop');
     await expect(dialog.getByText('Instalments · 1 of 12 billed')).toBeVisible();
     expect(
       await appSql(page, "SELECT amount_minor, occurred_on FROM transactions WHERE id LIKE 'plan:%'"),
@@ -223,7 +317,7 @@ test.describe('Card instalment plans', () => {
     await dialog.getByRole('button', { name: 'Change plan' }).click();
     await expect(dialog.getByText('The interest added at the start changes with the plan.')).toBeVisible();
     await dialog.getByLabel('Months').fill('24');
-    await dialog.getByRole('button', { name: 'Save plan' }).click();
+    await saveAndReopen(page, dialog, 'Laptop');
     await expect(dialog.getByText('Instalments · 1 of 24 billed')).toBeVisible();
     expect(
       await appSql(page, "SELECT amount_minor, occurred_on, note FROM transactions WHERE id LIKE 'plan:%'"),
@@ -240,7 +334,7 @@ test.describe('Card instalment plans', () => {
     await dialog.getByRole('button', { name: 'Pay in instalments…' }).click();
     await expect(dialog.getByText('no entries are added for the instalments')).toBeVisible();
     await dialog.getByLabel('Months').fill('12');
-    await dialog.getByRole('button', { name: 'Start plan' }).click();
+    await saveAndReopen(page, dialog, 'Laptop');
     await expect(dialog.getByText('Instalments · 1 of 12 billed')).toBeVisible();
     const plan = () => appSql(page, 'SELECT principal_minor, first_statement FROM card_plans');
     expect(await plan()).toEqual([[1_200_000, '2026-11-03']]);

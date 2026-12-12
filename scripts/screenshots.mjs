@@ -138,9 +138,9 @@ async function addDebts(page) {
   const edit = page.getByRole('dialog', { name: 'Edit transaction' });
   await edit.getByRole('button', { name: 'Pay in instalments…' }).click();
   await edit.getByLabel('Months').fill('12');
-  await edit.getByRole('button', { name: 'Start plan' }).click();
-  await edit.getByText(/Instalments · \d+ of 12/).waitFor();
-  await page.keyboard.press('Escape');
+  // The plan is saved with the entry.
+  await edit.getByRole('button', { name: 'Save', exact: true }).click();
+  await edit.waitFor({ state: 'hidden' });
 
   // A household that keeps up: the last card bill paid in full, and salary and
   // rent set to repeat, so the forecast shows what's coming in as well.

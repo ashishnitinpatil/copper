@@ -2,7 +2,7 @@ import type { DB } from '../wasm';
 import type { CardPlan } from '../types';
 import { uuid } from '../uuid';
 import { nowIso, toDateString } from '@/lib/dates';
-import { interestUpfront, planSchedule, totalInterest } from '@/features/creditCards/plans';
+import { feeAtStart, interestUpfront, planSchedule, totalInterest } from '@/features/creditCards/plans';
 import { dueDateAfter, nextDueDate } from '@/features/loans/loanMath';
 import { partCategory } from './loans';
 
@@ -202,9 +202,10 @@ export async function settleCardPlan(db: DB, plan: CardPlanInfo, on: string, cha
 const label = (plan: Pick<CardPlanInfo, 'tx_note' | 'card_name'>) => plan.tx_note?.trim() || `${plan.card_name} instalments`;
 
 /**
- * Adds each statement's interest (and the first statement's fee) to the card,
- * once the statement has closed — or, when the bank puts it on up front, all
- * the interest on the day of the entry the plan is for. Runs on every open; ids are made from the plan
+ * Adds each statement's interest to the card, once the statement has closed —
+ * or, when the bank puts it on up front, all the interest on the day of the
+ * entry the plan is for. The processing fee goes on that day too (an older
+ * plan's, with its first statement; see feeAtStart). Runs on every open; ids are made from the plan
  * and the statement, so two devices adding the same entry write the same row,
  * and billed_through means one deleted by hand doesn't come back. Writes
  * nothing once caught up.
@@ -215,21 +216,24 @@ export async function materializeCardPlans(db: DB, today: string = toDateString(
   let feeCat: string | null = null;
   for (const plan of plans) {
     const upfront = interestUpfront(plan);
-    // Up front: once, dated with the entry (billed_through then moves to that date).
-    const allInterest =
-      upfront && plan.billed_through < plan.tx_date && plan.tx_date <= today ? totalInterest(plan, plan.statement_day) : 0;
+    // What goes on when the plan starts, once, dated with the entry: interest
+    // put on up front, and the fee (billed_through then moves to that date).
+    const starting = plan.billed_through < plan.tx_date && plan.tx_date <= today;
+    const allInterest = upfront && starting ? totalInterest(plan, plan.statement_day) : 0;
+    const startFee = starting && feeAtStart(plan) ? plan.fee_minor : 0;
     const due = planSchedule(plan, plan.statement_day).filter(
       (i) => i.statement <= today && i.statement > plan.billed_through,
     );
-    if (due.length === 0 && !(upfront && plan.billed_through < plan.tx_date && plan.tx_date <= today)) continue;
+    if (due.length === 0 && !(starting && (upfront || startFee > 0))) continue;
     const name = label(plan);
     // Categories first: making one writes outside the transaction below.
     if (allInterest > 0 || (!upfront && due.some((i) => i.interest > 0))) interestCat ??= await partCategory(db, 'interest');
-    if (due.some((i) => i.fee > 0)) feeCat ??= await partCategory(db, 'fee');
+    if (startFee > 0 || due.some((i) => i.fee > 0)) feeCat ??= await partCategory(db, 'fee');
     const rows: [string, string, number, string, string][] = [];
     if (allInterest > 0) {
       rows.push([`plan:${plan.id}:interest`, interestCat!, allInterest, plan.tx_date, `Interest for all ${plan.months} instalments · ${name}`]);
     }
+    if (startFee > 0) rows.push([`plan:${plan.id}:fee`, feeCat!, startFee, plan.tx_date, `Processing fee · ${name}`]);
     for (const i of due) {
       if (!upfront && i.interest > 0) {
         rows.push([`plan:${plan.id}:${i.statement}:interest`, interestCat!, i.interest, i.statement, `Interest ${i.n}/${plan.months} · ${name}`]);
