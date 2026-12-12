@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AuthIdentity, AuthState, GoogleSession } from './types';
+import { Notice, NOTICE_DISMISS, NOTICE_DOCK } from '@/components/ui/Notice';
 import {
   isGoogleConfigured,
   signInWithGoogle,
@@ -245,18 +246,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           say what's happening and let the person stop waiting. Only with the
           sign-in helper; Google's own popup reports a closed window itself. */}
       {waiting && CAN_RENEW_SILENTLY && (
-        <div
-          role="status"
-          className="fixed inset-x-3 bottom-24 z-50 mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3 shadow-2xl lg:bottom-8"
-        >
-          <span className="min-w-0 flex-1 text-sm text-slate-200">Finish signing in in the Google window.</span>
-          <button
-            type="button"
-            onClick={cancelSignIn}
-            className="shrink-0 rounded-md px-2.5 py-1 text-sm font-medium text-brand-400 hover:bg-slate-800 hover:text-brand-300"
+        <div className={NOTICE_DOCK}>
+          <Notice
+            controls={
+              <button type="button" onClick={cancelSignIn} className={NOTICE_DISMISS}>
+                Cancel
+              </button>
+            }
           >
-            Cancel
-          </button>
+            Finish signing in in the Google window.
+          </Notice>
         </div>
       )}
     </AuthContext.Provider>

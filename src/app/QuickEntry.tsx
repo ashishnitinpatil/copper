@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDownUp, Repeat } from 'lucide-react';
+import { Notice, NOTICE_ACTION, NOTICE_DOCK } from '@/components/ui/Notice';
+import { ArrowDownUp, Check, Repeat } from 'lucide-react';
 import { PageShell } from './PageShell';
 import { CategoryCoin } from '@/components/ui/CategoryCoin';
 import { Combobox } from '@/components/ui/Combobox';
@@ -902,18 +903,23 @@ export function QuickEntry() {
       </Modal>
 
       {flash && (
-        <div
-          aria-live="polite"
-          className="fixed bottom-24 left-1/2 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-full border border-mint-500/40 bg-mint-500/15 px-5 py-2 text-sm font-medium text-mint-300 shadow-xl backdrop-blur motion-safe:animate-snack-in lg:bottom-8"
-        >
-          <span className="truncate">✓ {flash.label}</span>
-          <button
-            type="button"
-            onClick={undoLast}
-            className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold text-mint-100 underline underline-offset-2 hover:text-white"
+        <div className={NOTICE_DOCK}>
+          <Notice
+            tone="done"
+            role={null}
+            icon={<Check className="h-4 w-4 shrink-0 text-mint-400" />}
+            controls={
+              <button type="button" onClick={undoLast} className={NOTICE_ACTION}>
+                Undo
+              </button>
+            }
           >
-            Undo
-          </button>
+            {/* The check says "saved" to the eye; this says it to a screen reader. */}
+            <span className="block truncate">
+              <span className="sr-only">Saved: </span>
+              {flash.label}
+            </span>
+          </Notice>
         </div>
       )}
     </PageShell>

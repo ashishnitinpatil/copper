@@ -69,7 +69,7 @@ test.describe('Quick Entry', () => {
     await note.fill('');
     await page.getByRole('button', { name: '5', exact: true }).click();
     await page.getByRole('button', { name: /Transport/ }).click();
-    await expect(page.getByText(/✓ Transport/)).toBeVisible();
+    await expect(page.getByText(/Saved: Transport/)).toBeVisible();
     await note.fill('Coffee with Sam');
     const tiles = page
       .getByRole('radiogroup', { name: 'Order categories' })
@@ -91,7 +91,7 @@ test.describe('Quick Entry', () => {
     await expect(page.getByRole('button', { name: /Food & Dining/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /Salary|Transport/ })).toHaveCount(0);
     await search.press('Enter');
-    await expect(page.getByText('✓ Food & Dining')).toBeVisible();
+    await expect(page.getByText('Saved: Food & Dining')).toBeVisible();
     await expect(search).toHaveValue('');
     await expect(page.getByRole('button', { name: /Transport/ })).toBeVisible();
 
@@ -109,7 +109,7 @@ test.describe('Quick Entry', () => {
     await page.keyboard.type('/2');
     await expect(page.getByText('= ₹155.00')).toBeVisible();
     await page.getByRole('button', { name: /Food & Dining/ }).click();
-    await expect(page.getByText('✓ Food & Dining  ₹155.00')).toBeVisible();
+    await expect(page.getByText('Saved: Food & Dining  ₹155.00')).toBeVisible();
   });
 
   test('categories go A–Z, or most used first, and the choice is remembered', async ({ page }) => {
@@ -126,7 +126,7 @@ test.describe('Quick Entry', () => {
     for (let i = 0; i < 2; i++) {
       await page.getByRole('button', { name: '5', exact: true }).click();
       await page.getByRole('button', { name: /Transport/ }).click();
-      await expect(page.getByText(/✓ Transport/)).toBeVisible();
+      await expect(page.getByText(/Saved: Transport/)).toBeVisible();
     }
     await page.getByRole('radio', { name: 'Most used' }).click();
     expect((await names())[0]).toBe('Transport');
@@ -152,7 +152,7 @@ test.describe('Quick Entry', () => {
 
     await page.getByRole('button', { name: '5', exact: true }).click();
     await page.getByRole('button', { name: /Transport/ }).click();
-    await expect(page.getByText(/✓ Transport/)).toBeVisible();
+    await expect(page.getByText(/Saved: Transport/)).toBeVisible();
     await expect(tiles.first()).toContainText('Transport');
     await expect(tiles.first()).toContainText('Last used');
 
@@ -161,7 +161,7 @@ test.describe('Quick Entry', () => {
     await page.getByRole('button', { name: /Food & Dining ›/ }).click();
     await expect(page.getByText('Food & Dining, or one under it')).toBeVisible();
     await page.getByRole('button', { name: /Snacks/ }).click();
-    await expect(page.getByText('✓ Snacks  ₹8.00')).toBeVisible();
+    await expect(page.getByText('Saved: Snacks  ₹8.00')).toBeVisible();
     expect(await appSql(page, "SELECT count(*) FROM transactions WHERE category_id = 'snacks'")).toEqual([[1]]);
 
     // Back to all of them, Snacks first (saying what it's under), in either order.
@@ -174,14 +174,14 @@ test.describe('Quick Entry', () => {
     await page.getByRole('button', { name: '3', exact: true }).click();
     await page.getByRole('button', { name: /Food & Dining ›/ }).click();
     await page.getByRole('button', { name: /^\W*Food & Dining$/ }).click();
-    await expect(page.getByText('✓ Food & Dining  ₹3.00')).toBeVisible();
+    await expect(page.getByText('Saved: Food & Dining  ₹3.00')).toBeVisible();
 
     // Search finds subcategories by name.
     await page.keyboard.type('4');
     const search = page.getByRole('searchbox', { name: 'Search categories' });
     await search.fill('snac');
     await search.press('Enter');
-    await expect(page.getByText('✓ Snacks  ₹4.00')).toBeVisible();
+    await expect(page.getByText('Saved: Snacks  ₹4.00')).toBeVisible();
   });
 
   test('tapping the amount points at the keypad', async ({ page }) => {
@@ -235,7 +235,7 @@ test.describe('Quick Entry on a phone', () => {
     await sheet.getByRole('button', { name: /Food & Dining/ }).click();
 
     await expect(sheet).toHaveCount(0);
-    await expect(page.getByText(/✓ Food & Dining/)).toBeVisible();
+    await expect(page.getByText(/Saved: Food & Dining/)).toBeVisible();
     await expect(page.locator('main').getByText('₹0', { exact: true })).toBeVisible();
   });
 });

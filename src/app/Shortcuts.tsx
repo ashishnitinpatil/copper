@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Notice, NOTICE_ACTION, NOTICE_DOCK } from '@/components/ui/Notice';
 import { Undo2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { useDB } from '@/db/DBProvider';
@@ -139,21 +140,19 @@ export function Shortcuts({ helpOpen, onHelpOpenChange }: { helpOpen: boolean; o
       </Modal>
 
       {notice && (
-        <div
-          role="status"
-          className="fixed inset-x-3 bottom-24 z-50 mx-auto flex max-w-md items-start gap-2.5 rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm shadow-2xl lg:bottom-8"
-        >
-          {notice.ok && !notice.undoable && <Undo2 className="mt-0.5 h-4 w-4 shrink-0 text-brand-400" />}
-          <span className={`flex-1 ${notice.ok ? 'text-slate-100' : 'text-slate-300'}`}>{notice.text}</span>
-          {notice.undoable && (
-            <button
-              type="button"
-              onClick={() => void undo()}
-              className="shrink-0 font-semibold text-brand-400 underline underline-offset-2 hover:text-brand-300"
-            >
-              Undo
-            </button>
-          )}
+        <div className={NOTICE_DOCK}>
+          <Notice
+            icon={notice.ok && !notice.undoable ? <Undo2 className="h-4 w-4 shrink-0 text-brand-400" /> : undefined}
+            controls={
+              notice.undoable && (
+                <button type="button" onClick={() => void undo()} className={NOTICE_ACTION}>
+                  Undo
+                </button>
+              )
+            }
+          >
+            {notice.text}
+          </Notice>
         </div>
       )}
     </>

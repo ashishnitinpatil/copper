@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useRegisterSW } from 'virtual:pwa-register/react';
+import { Notice, NOTICE_ACTION, NOTICE_DISMISS, NOTICE_DOCK } from '@/components/ui/Notice';
 import { promptInstall, useInstall } from './install';
 import { clearJustUpdated, reloadToUpdate, wasJustUpdated } from './update';
 
@@ -8,11 +9,6 @@ import { clearJustUpdated, reloadToUpdate, wasJustUpdated } from './update';
 // or installed window left open for days would never hear of one, so look
 // again at most once a day: when the person comes back to it, or while it's in
 // use. Updates are rare, and each look is a request to the host.
-// Every notice here reads the same way: what happened, one filled button for
-// the thing to do, and a plain word to dismiss it.
-const PRIMARY = 'rounded-md bg-brand-500 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-400';
-const DISMISS = 'text-xs text-slate-400 hover:text-slate-200';
-
 const UPDATE_CHECK_MS = 24 * 60 * 60_000;
 
 function checkForUpdates(reg: ServiceWorkerRegistration) {
@@ -73,104 +69,91 @@ export function PwaPrompts() {
   if (!needRefresh && !offlineReady && !showInstall && !installHint && !justUpdated) return null;
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-16 z-50 flex flex-col items-center gap-2 px-4 lg:bottom-4">
+    <div className={NOTICE_DOCK}>
       {needRefresh && (
-        <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-brand-500/40 bg-slate-900/95 px-4 py-2 text-sm shadow-lg backdrop-blur">
-          <span className="text-slate-200">New version available</span>
-          <button
-            type="button"
-            disabled={updating}
-            onClick={() => {
-              setUpdating(true);
-              void reloadToUpdate();
-            }}
-            className={`${PRIMARY} disabled:opacity-70`}
-          >
-            {updating ? 'Updating…' : 'Reload'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setNeedRefresh(false)}
-            className={DISMISS}
-          >
-            Later
-          </button>
-        </div>
+        <Notice
+          controls={
+            <>
+              <button
+                type="button"
+                disabled={updating}
+                onClick={() => {
+                  setUpdating(true);
+                  void reloadToUpdate();
+                }}
+                className={NOTICE_ACTION}
+              >
+                {updating ? 'Updating…' : 'Reload'}
+              </button>
+              <button type="button" onClick={() => setNeedRefresh(false)} className={NOTICE_DISMISS}>
+                Later
+              </button>
+            </>
+          }
+        >
+          New version available
+        </Notice>
       )}
       {justUpdated && !needRefresh && (
-        <div
-          role="status"
-          className="pointer-events-auto flex items-center gap-3 rounded-lg border border-brand-500/40 bg-slate-900/95 px-4 py-2 text-sm shadow-lg backdrop-blur"
+        <Notice
+          tone="done"
+          controls={
+            <>
+              <Link to="/changelog" onClick={() => setJustUpdated(false)} className={NOTICE_ACTION}>
+                What's new
+              </Link>
+              <button type="button" onClick={() => setJustUpdated(false)} className={NOTICE_DISMISS}>
+                Got it
+              </button>
+            </>
+          }
         >
-          <span className="text-slate-200">Copper is up to date.</span>
-          <Link
-            to="/changelog"
-            onClick={() => setJustUpdated(false)}
-            className={PRIMARY}
-          >
-            What's new
-          </Link>
-          <button
-            type="button"
-            onClick={() => setJustUpdated(false)}
-            className={DISMISS}
-          >
-            Got it
-          </button>
-        </div>
+          Copper is up to date.
+        </Notice>
       )}
       {offlineReady && !needRefresh && !justUpdated && (
-        <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-success/40 bg-slate-900/95 px-4 py-2 text-sm shadow-lg backdrop-blur">
-          <span className="text-slate-200">Ready to work offline</span>
-          <button
-            type="button"
-            onClick={() => setOfflineReady(false)}
-            className={DISMISS}
-          >
-            Dismiss
-          </button>
-        </div>
+        <Notice
+          tone="done"
+          controls={
+            <button type="button" onClick={() => setOfflineReady(false)} className={NOTICE_DISMISS}>
+              Got it
+            </button>
+          }
+        >
+          Ready to work offline
+        </Notice>
       )}
       {showInstall && !needRefresh && (
-        <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-slate-700 bg-slate-900/95 px-4 py-2 text-sm shadow-lg backdrop-blur">
-          <span className="text-slate-200">Install this app</span>
-          <button
-            type="button"
-            onClick={() => void promptInstall()}
-            className={PRIMARY}
-          >
-            Install
-          </button>
-          <button
-            type="button"
-            onClick={dismissInstall}
-            className={DISMISS}
-          >
-            Not now
-          </button>
-        </div>
+        <Notice
+          controls={
+            <>
+              <button type="button" onClick={() => void promptInstall()} className={NOTICE_ACTION}>
+                Install
+              </button>
+              <button type="button" onClick={dismissInstall} className={NOTICE_DISMISS}>
+                Not now
+              </button>
+            </>
+          }
+        >
+          Install this app
+        </Notice>
       )}
       {installHint && !needRefresh && (
-        <div
-          role="status"
-          className="pointer-events-auto flex items-center gap-3 rounded-lg border border-slate-700 bg-slate-900/95 px-4 py-2 text-sm shadow-lg backdrop-blur"
+        <Notice
+          controls={
+            <>
+              <Link to="/settings#install" onClick={() => setInstallHint(false)} className={NOTICE_ACTION}>
+                Open Settings
+              </Link>
+              <button type="button" onClick={() => setInstallHint(false)} className={NOTICE_DISMISS}>
+                Got it
+              </button>
+            </>
+          }
         >
-          <span className="text-slate-200">You can install Copper any time from Settings.</span>
-          <Link
-            to="/settings#install"
-            onClick={() => setInstallHint(false)}
-            className={PRIMARY}
-          >
-            Open Settings
-          </Link>
-          <button
-            type="button"
-            onClick={() => setInstallHint(false)}
-            className={DISMISS}
-          >
-            Got it
-          </button>
-        </div>
+          You can install Copper any time from Settings.
+        </Notice>
       )}
     </div>
   );
