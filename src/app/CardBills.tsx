@@ -1,5 +1,4 @@
 import { useCallback, useState } from 'react';
-import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { AccountGlyph } from '@/components/accountOptions';
 import { useQuery } from '@/db/useQuery';
@@ -71,39 +70,23 @@ export function payDraft(card: Account, accounts: Account[], bill?: CardBill): T
   };
 }
 
-/**
- * The Dashboard's reminder: cards whose latest statement hasn't had a payment
- * yet. Shows nothing when every bill is paid.
- */
-export function CardBillsDue({ accounts }: { accounts: Account[] }) {
-  const bills = (useCardBills().data ?? []).filter((b) => !b.paid);
+/** A card bill not paid yet, with Pay (a payment from where the card's paid from, for the bill's amount). */
+export function CardBillRow({ bill, accounts }: { bill: CardBill; accounts: Account[] }) {
   const [paying, setPaying] = useState<TransferDraft | null>(null);
-  if (bills.length === 0) return null;
+  const due = dueText(bill);
   return (
-    <Card>
-      <h3 className="mb-2 text-sm font-semibold text-slate-300">
-        {bills.length === 1 ? 'Card bill to pay' : 'Card bills to pay'}
-      </h3>
-      <ul className="divide-y divide-slate-800">
-        {bills.map((bill) => {
-          const due = dueText(bill);
-          return (
-            <li key={bill.account.id} className="flex items-center gap-3 py-2.5">
-              <AccountGlyph account={bill.account} />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium text-slate-50">{bill.account.name}</div>
-                <div className={`text-xs ${due.tone}`}>{due.text}</div>
-                <div className="text-[11px] text-slate-500">{billNote(bill)}</div>
-              </div>
-              <Button size="sm" variant="secondary" onClick={() => setPaying(payDraft(bill.account, accounts, bill))}>
-                Pay
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
+    <li className="flex items-center gap-3 py-2.5">
+      <AccountGlyph account={bill.account} />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm font-medium text-slate-50">{bill.account.name}</div>
+        <div className={`text-xs ${due.tone}`}>{due.text}</div>
+        <div className="text-[11px] text-slate-500">{billNote(bill)}</div>
+      </div>
+      <Button size="sm" variant="secondary" onClick={() => setPaying(payDraft(bill.account, accounts, bill))}>
+        Pay
+      </Button>
       <TransferModal open={!!paying} draft={paying} accounts={accounts} onClose={() => setPaying(null)} />
-    </Card>
+    </li>
   );
 }
 

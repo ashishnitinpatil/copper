@@ -2,7 +2,7 @@ import type { Account, RecurringRule } from '@/db/types';
 import type { RecurringTemplate } from '@/db/queries/recurring';
 import type { CardPlanInfo } from '@/db/queries/cardPlans';
 import { loanTerms } from '@/db/queries/loans';
-import { upcomingOccurrences } from '@/features/recurring/frequencies';
+import { dueOccurrences, upcomingOccurrences } from '@/features/recurring/frequencies';
 import { getNextDueDate, type StatementInfo } from '@/features/creditCards/statementEngine';
 import { planSchedule } from '@/features/creditCards/plans';
 import { daysSincePayment, dueDatesBetween, splitPayment } from '@/features/loans/loanMath';
@@ -32,6 +32,12 @@ export interface ExpectedPayment {
   /** A repeating entry's category and note, to show it as its entries are. */
   categoryId?: string | null;
   note?: string | null;
+  /**
+   * A repeating entry that asks first, due already and not yet added or
+   * skipped: counted as of today (dated today), since it hasn't happened in
+   * Copper yet. Upcoming lists these on their own, with Add and Skip.
+   */
+  waiting?: true;
 }
 
 export interface ExpectedInput {
@@ -69,16 +75,20 @@ export function expectedPayments(input: ExpectedInput): ExpectedPayment[] {
       const acct = live(tpl.account_id);
       if (!acct) continue;
       let dates: string[];
+      let waiting: string[] = [];
       try {
-        // Past ones are already entries.
+        // Past ones are already entries, unless the rule asks first and they're still waiting.
         dates = upcomingOccurrences(rrule, rule.rrule, today, to);
+        if (tpl.ask && !rule.archived_at && rule.next_run_on <= today) waiting = dueOccurrences(rrule, rule, today).dates;
       } catch {
         continue;
       }
       const amount = tpl.kind === 'expense' ? -Math.abs(tpl.amount_minor) : Math.abs(tpl.amount_minor);
-      for (const date of dates) {
+      for (const date of [...waiting, ...dates]) {
+        const isWaiting = date <= today;
         out.push({
-          date,
+          ...(isWaiting ? { waiting: true as const } : {}),
+          date: isWaiting ? today : date,
           label: tpl.note || `${tpl.kind === 'expense' ? '−' : '+'} Recurring`,
           accountId: acct.id,
           currency: acct.currency,

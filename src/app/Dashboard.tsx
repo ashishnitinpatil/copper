@@ -25,7 +25,7 @@ import { CategoryCoin } from '@/components/ui/CategoryCoin';
 import { useIsFirstPull } from '@/sync/SyncSetupScreen';
 import { useAppSettings } from './AppSettingsProvider';
 import { Glance } from './Glance';
-import { CardBillsDue } from './CardBills';
+import { ToDoCard } from './ToDo';
 import { NameDevicePrompt } from './NameDevicePrompt';
 import { Glyph } from '@/components/ui/Glyph';
 import { getSavedOrder, useSortedAccounts } from '@/components/accountOrder';
@@ -237,10 +237,13 @@ export function Dashboard() {
         <LocalOnlyWarning />
       )}
       {!firstPull && <NameDevicePrompt />}
-      {/* Side by side on a wide screen; the balance takes the row when no bill is due. */}
+      {/* What needs doing comes first on a phone; on a wide screen it sits beside
+          the balance, which takes the row when there's nothing to do. */}
       <div className="grid items-start gap-6 xl:grid-cols-2 xl:[&>*:only-child]:col-span-2">
-        <TotalBalanceCard totals={totalsState.data} />
-        <CardBillsDue accounts={accounts} />
+        <ToDoCard accounts={accounts} />
+        <div className="xl:order-first">
+          <TotalBalanceCard totals={totalsState.data} />
+        </div>
       </div>
 
       {/* Two columns on a wide screen: how the month is going on the left; the

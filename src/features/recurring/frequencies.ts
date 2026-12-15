@@ -69,6 +69,12 @@ export function dueOccurrences(
   return { dates, nextRun: next ? isoDay(next) : null };
 }
 
+/** The rule's first date after `date` (YYYY-MM-DD), or null when it has ended. */
+export function occurrenceAfter(lib: RRuleLib, rule: string, date: string): string | null {
+  const next = parseRule(lib, rule).after(endOfDay(date), false);
+  return next ? isoDay(next) : null;
+}
+
 /** Occurrences after `today` up to and including `end` (both YYYY-MM-DD). */
 export function upcomingOccurrences(lib: RRuleLib, rule: string, today: string, end: string): string[] {
   return parseRule(lib, rule).between(endOfDay(today), endOfDay(end), true).map(isoDay);

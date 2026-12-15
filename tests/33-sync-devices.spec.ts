@@ -388,3 +388,63 @@ test('with the Google sign-in expired, Settings offers Reconnect, not a Sync now
   await expect(page.getByRole('button', { name: 'Reconnect' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sync now' })).toHaveCount(0);
 });
+
+test('an entry that asks first, added on both phones before either syncs, is in the book once', async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  const drive = new FakeDrive();
+  await drive.install(page.context());
+  await resetAndLoad(page, '/dashboard');
+  // The cook, due today, asking first.
+  const today = await page.evaluate(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [[cash]] = (await appSql(page, "SELECT id FROM accounts WHERE name = 'Cash'")) as string[][];
+  await appSql(
+    page,
+    `INSERT INTO recurring_rules (id, template_json, rrule, next_run_on, created_at) VALUES ('cook', ?, ?, ?, ?)`,
+    [
+      JSON.stringify({ account_id: cash, category_id: null, amount_minor: 300000, kind: 'expense', note: 'Cook', ask: true }),
+      `DTSTART:${today.replace(/-/g, '')}T000000Z\nFREQ=MONTHLY;INTERVAL=1`,
+      today,
+      today,
+    ],
+  );
+  await signInFake(page);
+  await page.reload();
+  await ready(page);
+  await synced(page, '');
+  const { ctx, page: b } = await joinedDevice(browser, drive);
+
+  // Both add it, with different amounts, out of touch with each other.
+  await page.route(/googleapis/, (r) => r.abort());
+  await b.route(/googleapis/, (r) => r.abort());
+  for (const [p, amount] of [
+    [page, '3100'],
+    [b, '3200'],
+  ] as const) {
+    await p.goto('/dashboard');
+    await ready(p);
+    const row = p.getByRole('heading', { name: 'To do', exact: true }).locator('xpath=..').locator('li', { hasText: 'Cook' });
+    await row.getByRole('button', { name: 'Add', exact: true }).click();
+    await row.getByLabel(/^Amount for/).fill(amount);
+    await row.getByRole('button', { name: 'Save' }).click();
+    await expect(row).toHaveCount(0);
+  }
+  await page.unroute(/googleapis/);
+  await b.unroute(/googleapis/);
+
+  for (const p of [page, b, page]) {
+    const before = await lastSync(p);
+    await p.reload();
+    await ready(p);
+    await synced(p, before);
+  }
+  const entries = "SELECT count(*), max(amount_minor) FROM transactions WHERE recurring_id = 'cook'";
+  const onA = await appSql(page, entries);
+  expect(onA[0][0]).toBe(1);
+  expect(await appSql(b, entries)).toEqual(onA);
+  const ruleRow = "SELECT next_run_on, last_run_on FROM recurring_rules WHERE id = 'cook'";
+  expect(await appSql(b, ruleRow)).toEqual(await appSql(page, ruleRow));
+  await ctx.close();
+});

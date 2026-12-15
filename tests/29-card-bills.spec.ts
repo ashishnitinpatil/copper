@@ -33,7 +33,7 @@ test.describe('Card bills', () => {
     await reloadAfterWrites(page);
     await waitForDB(page);
 
-    const reminder = page.locator('div', { has: page.getByRole('heading', { name: 'Card bill to pay' }) }).last();
+    const reminder = page.locator('div', { has: page.getByRole('heading', { name: 'To do', exact: true }) }).last();
     await expect(reminder).toContainText('Regalia');
     await expect(reminder).toContainText('Due in 6 days');
     // What the statement asked for: owed when it closed (the refund came after).
@@ -61,7 +61,7 @@ test.describe('Card bills', () => {
     await expect(dialog.getByRole('textbox', { name: 'Note' })).toHaveValue('October statement');
     await dialog.getByRole('textbox', { name: 'Amount' }).fill('2200');
     await dialog.getByRole('button', { name: 'Transfer', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Card bill to pay' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'To do', exact: true })).toHaveCount(0);
 
     // Accounts says it's paid, and tells the other card how to get reminders.
     await page.goto('/accounts');

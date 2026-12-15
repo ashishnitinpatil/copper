@@ -54,7 +54,7 @@ test.describe('Card instalment plans', () => {
     // The bill: 1,000 of other spending + the first 360.
     await page.goto('/dashboard');
     await waitForDB(page);
-    const reminder = page.locator('div', { has: page.getByRole('heading', { name: 'Card bill to pay' }) }).last();
+    const reminder = page.locator('div', { has: page.getByRole('heading', { name: 'To do', exact: true }) }).last();
     await expect(reminder).toContainText('1,360.00 on the');
 
     // Reopened, the form keeps the balance-transfer terms.
@@ -71,7 +71,7 @@ test.describe('Card instalment plans', () => {
     await cardWithSpending(page);
     await reloadAfterWrites(page);
     await waitForDB(page);
-    const reminder = page.locator('div', { has: page.getByRole('heading', { name: 'Card bill to pay' }) }).last();
+    const reminder = page.locator('div', { has: page.getByRole('heading', { name: 'To do', exact: true }) }).last();
     await expect(reminder).toContainText('13,000.00 on the');
 
     await page.goto('/transactions');
@@ -307,7 +307,7 @@ test.describe('Card instalment plans', () => {
     // 1,000 of other spending + the first instalment of 1,120.
     await page.goto('/dashboard');
     await waitForDB(page);
-    const reminder = page.locator('div', { has: page.getByRole('heading', { name: 'Card bill to pay' }) }).last();
+    const reminder = page.locator('div', { has: page.getByRole('heading', { name: 'To do', exact: true }) }).last();
     await expect(reminder).toContainText('2,120.00 on the');
 
     // The months were wrong: the interest added at the start follows the corrected plan.

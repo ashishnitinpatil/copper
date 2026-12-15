@@ -14,14 +14,21 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
-    date: '15 December 2026',
+    date: '16 December 2026',
     groups: [
+      {
+        title: 'Repeating entries',
+        items: [
+          'A repeating entry can now ask you first. This suits money that comes or goes regularly but changes in amount, like a salary or paying a cook or driver. On its day it waits in a new “To do” list, where you add it with the real amount, or skip it for that time. Until then it still counts in Cashflow. Turn it on with “Ask me first” when you set up or edit a repeating entry.',
+        ],
+      },
       {
         title: 'Dashboard',
         items: [
           'The Dashboard is shorter, so there’s less to scroll. On a phone it shows your top three spending categories, four accounts and your five latest transactions, each with a link to the full list.',
           'On a wide screen it uses two columns, so you can see more.',
           'Budgets are now on one card. It shows the three closest to their limit, plus any you’ve gone over, with a link to all your budgets. It replaces the separate “Over budget” and “Budget progress” cards.',
+          '“To do”, at the top of the Dashboard, lists what needs you: repeating entries waiting to be added or skipped, and card bills not paid yet. Transactions shows the waiting entries at the top too.',
         ],
       },
     ],

@@ -52,6 +52,7 @@ import { TransferAmount, isLoanPayment, paymentSplit, transferRoute } from '@/co
 import { LoanPaymentModal } from './LoanPaymentModal';
 import { ExpectedList, expectedFor } from './ExpectedList';
 import { useExpected } from '@/features/cashflow/useExpected';
+import { WaitingRow, useWaiting } from './ToDo';
 
 function useDebouncedValue<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -367,10 +368,23 @@ export function Transactions() {
     if (filters.categoryId || filters.tagId || filters.kind || filters.dateFrom || filters.dateTo || debouncedSearch.trim())
       return [];
     return (allExpected ?? []).filter(
-      (e) => e.amount !== 0 && e.source.kind !== 'card-bill' && (!filters.accountId || expectedFor(e, filters.accountId)),
+      (e) =>
+        e.amount !== 0 &&
+        e.source.kind !== 'card-bill' &&
+        // Waiting ones have their own list, with Add and Skip.
+        !e.waiting &&
+        (!filters.accountId || expectedFor(e, filters.accountId)),
     );
   }, [allExpected, filters, debouncedSearch]);
-  const nothing = loaded && pastRows.length === 0 && upcomingQuery.data!.length === 0 && expected.length === 0;
+  // Repeating entries that ask first, due and waiting: always open at the top, like the Dashboard's To do.
+  const allWaiting = useWaiting().data;
+  const waiting = useMemo(() => {
+    if (filters.categoryId || filters.tagId || filters.kind || filters.dateFrom || filters.dateTo || debouncedSearch.trim())
+      return [];
+    return (allWaiting ?? []).filter((w) => !filters.accountId || w.template.account_id === filters.accountId);
+  }, [allWaiting, filters, debouncedSearch]);
+  const nothing =
+    loaded && pastRows.length === 0 && upcomingQuery.data!.length === 0 && expected.length === 0 && waiting.length === 0;
 
   const past = useMemo(() => groupByDate(pastRows.slice(0, pageLimit)), [pastRows, pageLimit]);
   const selectedKinds = useMemo(
@@ -752,6 +766,19 @@ export function Transactions() {
             </>
           )}
         </p>
+      )}
+
+      {waiting.length > 0 && (
+        <section aria-label="Waiting for you">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Waiting for you</h3>
+          <Card className="!py-1">
+            <ul className="divide-y divide-slate-800">
+              {waiting.map((w) => (
+                <WaitingRow key={w.rule.id} item={w} accounts={accountsQuery.data ?? []} categories={categoriesQuery.data ?? []} />
+              ))}
+            </ul>
+          </Card>
+        </section>
       )}
 
       {(upcoming.length > 0 || expected.length > 0) && (

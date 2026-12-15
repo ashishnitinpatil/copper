@@ -57,7 +57,7 @@ export function RecurringList() {
     <Card>
       <div className="mb-3 flex items-center justify-between gap-3">
         <p className="text-sm text-slate-400">
-          Copper adds these on their dates, and Cashflow shows what&rsquo;s coming.
+          Copper adds these on their dates (or asks you first, if you choose), and Cashflow shows what&rsquo;s coming.
         </p>
         <Button size="sm" className="shrink-0" onClick={() => setEditing('new')}>
           + New recurring entry
@@ -92,6 +92,7 @@ export function RecurringList() {
                       <Repeat className="h-3 w-3" />
                       {repeatLabel(frequencyOf(rule.rrule)).replace(/^./, (c) => c.toUpperCase())} · next{' '}
                       {friendlyDate(rule.next_run_on)}
+                      {tpl.ask && ' · asks first'}
                       {acct && (
                         <>
                           {' · '}
@@ -166,6 +167,7 @@ function RecurringFormModal({ open, existing, onClose, accounts, categories }: R
   const [note, setNote] = useState('');
   const [freq, setFreq] = useState(MONTHLY);
   const [startDate, setStartDate] = useState('');
+  const [ask, setAsk] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const filteredCats = useMemo(() => categories.filter((c) => c.kind === kind), [categories, kind]);
@@ -187,6 +189,7 @@ function RecurringFormModal({ open, existing, onClose, accounts, categories }: R
       setNote(tpl.note ?? '');
       setFreq(frequencyOf(existing.rrule));
       setStartDate(existing.next_run_on);
+      setAsk(!!tpl.ask);
     } else if (open) {
       setKind('expense');
       setAccountId(accounts.find((a) => a.is_main)?.id ?? accounts[0]?.id ?? '');
@@ -195,6 +198,7 @@ function RecurringFormModal({ open, existing, onClose, accounts, categories }: R
       setNote('');
       setFreq(MONTHLY);
       setStartDate(toDateString());
+      setAsk(false);
     }
   }
 
@@ -207,7 +211,14 @@ function RecurringFormModal({ open, existing, onClose, accounts, categories }: R
     setSubmitting(true);
     try {
       const input = {
-        template: { account_id: accountId, category_id: categoryId, amount_minor: minor!, kind, note: note.trim() || null },
+        template: {
+          account_id: accountId,
+          category_id: categoryId,
+          amount_minor: minor!,
+          kind,
+          note: note.trim() || null,
+          ...(ask ? { ask: true } : {}),
+        },
         rrule: existing ? editedRule(existing, startDate, freq) : ruleStarting(startDate, freq),
         next_run_on: startDate,
       };
@@ -295,6 +306,26 @@ function RecurringFormModal({ open, existing, onClose, accounts, categories }: R
           </div>
         </div>
         <Input label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
+        <div className="flex items-start gap-2.5">
+          <input
+            id="recurring-ask"
+            type="checkbox"
+            checked={ask}
+            onChange={(e) => setAsk(e.target.checked)}
+            aria-describedby="recurring-ask-help"
+            className="mt-0.5 h-4 w-4 rounded border-slate-600 bg-slate-900 text-brand-500 focus:ring-brand-400"
+          />
+          <div className="text-sm">
+            <label htmlFor="recurring-ask" className="text-slate-200">
+              Ask me first
+            </label>
+            <p id="recurring-ask-help" className="text-xs text-slate-400">
+              For amounts that change, like a salary or a cook’s pay. On each date Copper asks you for the actual
+              amount, or lets you skip that one, instead of adding it by itself. Until you do, Cashflow still counts
+              it.
+            </p>
+          </div>
+        </div>
         <div className="flex items-center justify-between gap-2 pt-2">
           {existing ? (
             <Button variant="ghost" onClick={stop} className="text-danger">

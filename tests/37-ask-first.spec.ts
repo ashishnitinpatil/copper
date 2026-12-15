@@ -1,0 +1,91 @@
+import { test, expect, type Page } from '@playwright/test';
+import { appSql, pickDate, reloadAfterWrites, resetAndLoad, selectCombobox, waitForDB } from './helpers';
+
+// A repeating entry that asks first (a cook's pay, a salary): nothing is added
+// by itself; each date waits for Add, with the amount it really was, or Skip.
+
+const rule = (page: Page) =>
+  appSql(page, 'SELECT next_run_on, last_run_on, archived_at FROM recurring_rules') as Promise<
+    [string, string | null, string | null][]
+  >;
+const added = (page: Page) =>
+  appSql(page, 'SELECT occurred_on, amount_minor FROM transactions WHERE recurring_id IS NOT NULL ORDER BY occurred_on');
+
+test('an entry that asks first waits for Add or Skip, on the Dashboard and in Transactions', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-15T09:00:00'));
+  await resetAndLoad(page, '/transactions?view=recurring');
+  await waitForDB(page);
+
+  // The cook, paid on the 15th, from a month back.
+  await page.getByRole('button', { name: '+ New recurring entry' }).click();
+  const modal = page.getByRole('dialog', { name: 'New recurring entry' });
+  await selectCombobox(modal, 'Paid from', 'Cash');
+  await selectCombobox(modal, 'Category', 'Bills & Utilities');
+  await modal.getByLabel('Amount', { exact: true }).fill('3000');
+  await modal.getByLabel('Note').fill('Cook');
+  await pickDate(modal.getByRole('button', { name: /^Date:/ }), '2026-11-15');
+  await modal.getByRole('checkbox', { name: /Ask me first/ }).check();
+  await modal.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(modal).toBeHidden();
+  await expect(page.locator('main li', { hasText: 'Cook' })).toContainText('asks first');
+  // Nothing added by itself, though two dates have come.
+  expect(await added(page)).toEqual([]);
+
+  // The Dashboard's To do: the earliest date first.
+  await page.goto('/dashboard');
+  await waitForDB(page);
+  const todo = page.getByRole('heading', { name: 'To do', exact: true }).locator('xpath=..');
+  const row = todo.locator('li', { hasText: 'Cook' });
+  await expect(row).toContainText('Due Nov 15 · 1 more waiting');
+  // It paid a little more that month.
+  await row.getByRole('button', { name: 'Add', exact: true }).click();
+  await row.getByLabel('Amount for Bills & Utilities').fill('3200');
+  await row.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText('Due today');
+  expect(await added(page)).toEqual([['2026-11-15', -320000]]);
+
+  // This month's isn't needed: skipped, nothing added, on to next month.
+  await row.getByRole('button', { name: 'Skip' }).click();
+  await expect(page.getByRole('heading', { name: 'To do', exact: true })).toHaveCount(0);
+  expect(await added(page)).toEqual([['2026-11-15', -320000]]);
+  expect(await rule(page)).toEqual([['2027-01-15', '2026-12-15', null]]);
+
+  // A month on, Transactions has it waiting at the top too; Add keeps the usual amount.
+  await page.clock.setFixedTime(new Date('2027-01-16T09:00:00'));
+  await reloadAfterWrites(page, '/transactions');
+  await waitForDB(page);
+  const waiting = page.getByRole('region', { name: 'Waiting for you' });
+  await expect(waiting).toContainText('Due Jan 15');
+  await waiting.getByRole('button', { name: 'Add', exact: true }).click();
+  await waiting.getByRole('button', { name: 'Save' }).click();
+  await expect(waiting).toHaveCount(0);
+  expect(await added(page)).toEqual([
+    ['2026-11-15', -320000],
+    ['2027-01-15', -300000],
+  ]);
+});
+
+test('turned off, it adds its dates by itself again', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-15T09:00:00'));
+  await resetAndLoad(page, '/dashboard');
+  await waitForDB(page);
+  const [[cash]] = (await appSql(page, "SELECT id FROM accounts WHERE name = 'Cash'")) as string[][];
+  const [[transport]] = (await appSql(page, "SELECT id FROM categories WHERE name = 'Transport'")) as string[][];
+  await appSql(
+    page,
+    `INSERT INTO recurring_rules (id, template_json, rrule, next_run_on, created_at) VALUES ('r', ?, ?, '2026-12-15', '2026-12-01')`,
+    [
+      JSON.stringify({ account_id: cash, category_id: transport, amount_minor: 50000, kind: 'expense', note: 'Driver', ask: true }),
+      'DTSTART:20261215T000000Z\nFREQ=MONTHLY;INTERVAL=1',
+    ],
+  );
+  await reloadAfterWrites(page, '/transactions?view=recurring');
+  await waitForDB(page);
+  expect(await added(page)).toEqual([]);
+  await page.locator('main li', { hasText: 'Driver' }).click();
+  const modal = page.getByRole('dialog', { name: 'Edit recurring entry' });
+  await modal.getByRole('checkbox', { name: /Ask me first/ }).uncheck();
+  await modal.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(modal).toBeHidden();
+  await expect.poll(() => added(page)).toEqual([['2026-12-15', -50000]]);
+});
