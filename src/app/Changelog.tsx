@@ -14,6 +14,19 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
+    date: '15 December 2026',
+    groups: [
+      {
+        title: 'Dashboard',
+        items: [
+          'The Dashboard is shorter, so there’s less to scroll. On a phone it shows your top three spending categories, four accounts and your five latest transactions, each with a link to the full list.',
+          'On a wide screen it uses two columns, so you can see more.',
+          'Budgets are now on one card. It shows the three closest to their limit, plus any you’ve gone over, with a link to all your budgets. It replaces the separate “Over budget” and “Budget progress” cards.',
+        ],
+      },
+    ],
+  },
+  {
     date: '13 December 2026',
     groups: [
       {

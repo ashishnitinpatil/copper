@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { resetAndLoad, waitForDB } from './helpers';
+import { appSql, reloadAfterWrites, resetAndLoad, waitForDB } from './helpers';
 
 test.describe('Dashboard', () => {
   test('shows account balances on fresh install', async ({ page }) => {
@@ -79,5 +79,72 @@ test.describe('Dashboard', () => {
     await expect(glance.getByText('No spending in this period yet.')).toBeVisible();
     await glance.getByRole('button', { name: 'All time' }).click();
     await expect(glance.getByText(/a month on average/)).toBeVisible();
+  });
+});
+
+test.describe('Dashboard, kept short', () => {
+  async function busyMonth(page: import('@playwright/test').Page) {
+    await page.clock.setFixedTime(new Date('2026-12-15T09:00:00'));
+    await resetAndLoad(page, '/dashboard');
+    await waitForDB(page);
+    const [[cash]] = (await appSql(page, "SELECT id FROM accounts WHERE name = 'Cash'")) as string[][];
+    const cats = (await appSql(
+      page,
+      "SELECT name, id FROM categories WHERE name IN ('Groceries', 'Transport', 'Rent', 'Bills & Utilities', 'Shopping') AND kind = 'expense'",
+    )) as [string, string][];
+    const id = Object.fromEntries(cats);
+    // Spent this month, and each one's budget: Groceries over, Rent nearly, the rest easy.
+    const plan: [string, number, number][] = [
+      ['Groceries', 1_200_00, 1_000_00],
+      ['Rent', 950_00, 1_000_00],
+      ['Transport', 100_00, 1_000_00],
+      ['Bills & Utilities', 50_00, 1_000_00],
+      ['Shopping', 20_00, 1_000_00],
+    ];
+    for (const [i, [name, spent, budget]] of plan.entries()) {
+      await appSql(
+        page,
+        "INSERT INTO transactions (id, account_id, category_id, amount_minor, kind, occurred_on, note, created_at) VALUES (?, ?, ?, ?, 'expense', ?, ?, '2026-12-01')",
+        [`t${i}`, cash, id[name], -spent, `2026-12-0${i + 1}`, `${name} entry`],
+      );
+      await appSql(
+        page,
+        "INSERT INTO budgets (id, category_id, period, amount_minor, currency, starts_on, created_at) VALUES (?, ?, 'monthly', ?, 'INR', '2026-01-01', '2026-01-01')",
+        [`b${i}`, id[name], budget],
+      );
+    }
+    for (let i = 0; i < 4; i++) {
+      await appSql(
+        page,
+        "INSERT INTO transactions (id, account_id, amount_minor, kind, occurred_on, note, created_at) VALUES (?, ?, -100, 'expense', '2026-12-10', ?, '2026-12-10')",
+        [`x${i}`, cash, `Extra ${i}`],
+      );
+    }
+    await reloadAfterWrites(page, '/dashboard');
+    await waitForDB(page);
+  }
+
+  test('budgets: the closest to their limit, every one over, and a link to the rest', async ({ page }) => {
+    await busyMonth(page);
+    const card = page.getByRole('heading', { name: /^Budgets/ }).locator('xpath=../..');
+    await expect(card.getByRole('heading')).toContainText('1 over');
+    await expect(card.locator('.space-y-3 > div')).toHaveText([/Groceries/, /Rent/, /Transport/]);
+    await card.getByRole('link', { name: 'All 5 budgets' }).click();
+    await expect(page).toHaveURL(/\/budgets/);
+  });
+
+  test('on a phone: no donut, the top three categories, five recent entries', async ({ page }) => {
+    await busyMonth(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const glance = page.getByRole('heading', { name: 'At a glance' }).locator('xpath=../..');
+    await expect(glance.getByText('Groceries', { exact: true })).toBeVisible();
+    await expect(glance.getByRole('img', { name: 'Spending by category' })).toBeHidden();
+    await expect(glance.getByRole('button', { name: /Shopping/ })).toBeHidden();
+    const recent = page.getByRole('heading', { name: 'Recent transactions' }).locator('xpath=../..');
+    await expect(recent.locator('div.py-2\\.5:visible')).toHaveCount(5);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(recent.locator('div.py-2\\.5:visible')).toHaveCount(8);
+    await expect(glance.getByRole('button', { name: /Shopping/ })).toBeVisible();
   });
 });

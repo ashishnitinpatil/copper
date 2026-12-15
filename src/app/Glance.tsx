@@ -33,6 +33,8 @@ const PERIODS: { id: Period; label: string }[] = [
 
 // Categories named in the list; the rest share one grey slice.
 const TOP = 5;
+// Phones show this many of them, without the donut.
+const PHONE_TOP = 3;
 
 interface Range {
   from: string;
@@ -279,7 +281,9 @@ export function Glance() {
             <p className="mt-5 text-sm text-slate-400">No spending in this period yet.</p>
           ) : (
             <div className="mt-5 grid items-center gap-5 sm:grid-cols-[11rem_minmax(0,1fr)]">
-              <div className="mx-auto w-40 sm:w-full">
+              {/* Phones: the bars say it all, so the donut (and all but the top
+                  few rows) stay in Reports, keeping the page short. */}
+              <div className="mx-auto w-40 max-sm:hidden sm:w-full">
                 <CategoryDonut
                   slices={slices}
                   total={spent}
@@ -289,11 +293,14 @@ export function Glance() {
                 />
               </div>
               <ul className="space-y-1">
-                {slices.map((s) => {
+                {slices.map((s, i) => {
                   const c = categories.find((x) => x.id === s.id);
                   const pct = spent > 0 ? (s.value / spent) * 100 : 0;
                   return (
-                    <li key={s.id} onPointerEnter={() => setActiveSlice(s.id)} onPointerLeave={() => setActiveSlice(null)}>
+                    <li
+                      key={s.id}
+                      className={i >= PHONE_TOP ? 'max-sm:hidden' : ''}
+                      onPointerEnter={() => setActiveSlice(s.id)} onPointerLeave={() => setActiveSlice(null)}>
                       <button
                         type="button"
                         // The grey "N more" row has no one category: Reports lists them all.

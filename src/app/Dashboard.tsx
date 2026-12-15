@@ -30,8 +30,16 @@ import { NameDevicePrompt } from './NameDevicePrompt';
 import { Glyph } from '@/components/ui/Glyph';
 import { getSavedOrder, useSortedAccounts } from '@/components/accountOrder';
 
-// The Dashboard shows this many accounts; the rest are a tap away.
+// The Dashboard shows this many accounts and recent entries on a computer, and
+// fewer on a phone (PHONE_*), so the page stays short; the rest are a tap away.
 const ACCOUNTS_SHOWN = 6;
+const PHONE_ACCOUNTS = 4;
+const RECENT_SHOWN = 8;
+const PHONE_RECENT = 5;
+// Budgets: the ones closest to their limit (every one that's over, at least).
+const BUDGETS_SHOWN = 3;
+// Hides a row past the phone's share below the sm breakpoint.
+const phoneOnly = (i: number, shown: number) => (i >= shown ? 'max-sm:hidden' : '');
 
 function LocalOnlyWarning() {
   const { google } = useAuth();
@@ -155,7 +163,7 @@ export function Dashboard() {
   );
   const recentState = useQuery<TransactionWithMeta[]>(
     // Up to today: scheduled future entries (e.g. loan EMIs) aren't "recent".
-    useCallback((d) => listTransactions(d, { limit: 8, dateTo: toDateString() }), []),
+    useCallback((d) => listTransactions(d, { limit: RECENT_SHOWN, dateTo: toDateString() }), []),
     { deps: ['transactions'], cacheKey: 'dashboard:recent' },
   );
   const budgetsState = useQuery<BudgetWithSpent[]>(
@@ -180,7 +188,6 @@ export function Dashboard() {
   const sortedAccounts = useSortedAccounts(accounts, getSavedOrder(), balances);
   const topAccounts = sortedAccounts.slice(0, ACCOUNTS_SHOWN);
   const budgets = budgetsState.data ?? [];
-  const overBudgets = budgets.filter((b) => b.spent_minor > b.amount_minor);
 
   const { google } = useAuth();
   const [gsDismissed, setGsDismissed] = useState(
@@ -230,183 +237,196 @@ export function Dashboard() {
         <LocalOnlyWarning />
       )}
       {!firstPull && <NameDevicePrompt />}
-      <TotalBalanceCard totals={totalsState.data} />
-      <Glance />
-      <CardBillsDue accounts={accounts} />
+      {/* Side by side on a wide screen; the balance takes the row when no bill is due. */}
+      <div className="grid items-start gap-6 xl:grid-cols-2 xl:[&>*:only-child]:col-span-2">
+        <TotalBalanceCard totals={totalsState.data} />
+        <CardBillsDue accounts={accounts} />
+      </div>
 
-      {/* The first few accounts, in the order picked on the Accounts page
-          (most used by default), so the ones in daily use are right here. */}
-      {accounts.length > 0 && (
-        <Card>
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <h3 className="text-sm font-semibold text-slate-300">Accounts</h3>
-            <Link to="/accounts" className="text-xs font-medium text-brand-400 hover:text-brand-300">
-              {accounts.length > ACCOUNTS_SHOWN ? `All ${accounts.length} accounts →` : 'Manage →'}
-            </Link>
-          </div>
-          <div className="grid divide-y divide-slate-800 sm:grid-cols-2 sm:gap-x-8 sm:divide-y-0">
-            {topAccounts.map((a) => {
-              const balance = balances.get(a.id) ?? a.opening_balance_minor;
-              return (
-                <Link
-                  key={a.id}
-                  to={`/transactions?account=${a.id}`}
-                  state={{ fromHome: true }}
-                  className="flex items-center justify-between gap-3 rounded-lg px-1 py-2.5 transition hover:bg-slate-800/50 sm:border-b sm:border-slate-800/60"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <AccountGlyph account={a} />
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-medium text-slate-50">{a.name}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {a.type.replace('_', ' ')}
-                        {a.include_in_total === 0 && ' · not counted'}
+      {/* Two columns on a wide screen: how the month is going on the left; the
+          accounts and latest entries to check on the right. One on a phone. */}
+      <div className="grid items-start gap-6 xl:grid-cols-2">
+        <div className="min-w-0 space-y-6">
+          <Glance />
+          <BudgetsCard budgets={budgets} />
+        </div>
+        <div className="min-w-0 space-y-6">
+        {/* The first few accounts, in the order picked on the Accounts page
+            (most used by default), so the ones in daily use are right here. */}
+        {accounts.length > 0 && (
+          <Card>
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-slate-300">Accounts</h3>
+              <Link to="/accounts" className="text-xs font-medium text-brand-400 hover:text-brand-300">
+                {accounts.length > ACCOUNTS_SHOWN ? (
+                `All ${accounts.length} accounts →`
+              ) : accounts.length > PHONE_ACCOUNTS ? (
+                <>
+                  <span className="sm:hidden">All {accounts.length} accounts →</span>
+                  <span className="max-sm:hidden">Manage →</span>
+                </>
+              ) : (
+                'Manage →'
+              )}
+              </Link>
+            </div>
+            <div className="grid divide-y divide-slate-800 sm:grid-cols-2 sm:gap-x-8 sm:divide-y-0 xl:grid-cols-1 xl:divide-y xl:divide-slate-800/60">
+              {topAccounts.map((a, i) => {
+                const balance = balances.get(a.id) ?? a.opening_balance_minor;
+                return (
+                  <Link
+                    key={a.id}
+                    to={`/transactions?account=${a.id}`}
+                    state={{ fromHome: true }}
+                    className={`flex items-center justify-between gap-3 rounded-lg px-1 py-2.5 transition hover:bg-slate-800/50 sm:border-b sm:border-slate-800/60 xl:border-b-0 ${phoneOnly(i, PHONE_ACCOUNTS)}`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <AccountGlyph account={a} />
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium text-slate-50">{a.name}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {a.type.replace('_', ' ')}
+                          {a.include_in_total === 0 && ' · not counted'}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <Money
-                    minor={balance}
-                    currency={a.currency}
-                    className={`shrink-0 font-display text-base font-semibold tabular-nums ${
-                      balance < 0 ? 'text-clay-400' : 'text-slate-100'
-                    }`}
-                  />
-                </Link>
-              );
-            })}
-          </div>
-        </Card>
-      )}
-
-      {overBudgets.length > 0 && (
-        <Card>
-          <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-clay-400">
-            <AlertTriangle className="h-4 w-4" />
-            Over budget this month
-          </h3>
-          <div className="space-y-2">
-            {overBudgets.map((b) => (
-              <div key={b.id} className="flex items-center justify-between text-sm">
-                <span className="flex items-center gap-1.5 text-slate-200">
-                  <Glyph icon={b.category_icon} className="h-3.5 w-3.5 text-slate-400" /> {b.category_name}
-                </span>
-                <span className="tabular-nums text-clay-400">
-                  {formatMoney(b.spent_minor, b.currency)} /{' '}
-                  {formatMoney(b.amount_minor, b.currency)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
-      <Card>
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-300">Recent transactions</h3>
-          <Link to="/transactions" className="flex items-center gap-1 text-xs text-brand-400 hover:underline">
-            View all
-            <ArrowRight className="h-3 w-3" />
-          </Link>
-        </div>
-        {recentState.data === null ? (
-          <LoadingRows />
-        ) : recent.length === 0 ? (
-          <EmptyState
-            title="No transactions yet"
-            description="Tap Add to record your first expense or income."
-          />
-        ) : (
-          <div className="divide-y divide-slate-800">
-            {recent.map((tx) => {
-              const route = transferRoute(tx);
-              return (
-              <div key={tx.id} className="flex items-center justify-between py-2.5">
-                <div className="flex min-w-0 items-center gap-3">
-                  {tx.kind === 'transfer' ? (
-                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-slate-400">
-                      ↔
-                    </span>
-                  ) : (
-                    <CategoryCoin
-                      name={tx.category_name ?? 'Uncategorized'}
-                      color={tx.category_color}
-                      icon={tx.category_icon}
-                      size="sm"
+                    <Money
+                      minor={balance}
+                      currency={a.currency}
+                      className={`shrink-0 font-display text-base font-semibold tabular-nums ${
+                        balance < 0 ? 'text-clay-400' : 'text-slate-100'
+                      }`}
                     />
-                  )}
-                  <div className="min-w-0">
-                    <div className="truncate text-sm text-slate-100">
-                      {tx.kind === 'transfer' ? (isLoanPayment(tx) ? 'Loan payment' : 'Transfer') : tx.category_name ?? 'Uncategorized'}
-                    </div>
-                    <div className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
-                      <span className="shrink-0">{formatRelativeDate(tx.occurred_on)} ·</span>
-                      {!route && <AccountGlyph account={{ icon: tx.account_icon, type: tx.account_type }} size="xs" />}
-                      <span className="truncate">
-                        {route ?? tx.account_name}
-                        {paymentSplit(tx) ? ` · ${paymentSplit(tx)}` : ''}
-                        {tx.note ? ` · ${tx.note}` : ''}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                {route ? (
-                  <div className="pl-2">
-                    <TransferAmount t={tx} className="font-display" />
-                  </div>
-                ) : (
-                <div
-                  className={`shrink-0 pl-2 font-display tabular-nums text-sm font-semibold ${
-                    tx.amount_minor < 0 ? 'text-clay-400' : 'text-mint-400'
-                  }`}
-                >
-                  {formatMoney(tx.amount_minor, tx.account_currency, { signed: true })}
-                </div>
-                )}
-              </div>
-              );
-            })}
-          </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </Card>
         )}
-      </Card>
-
-      {budgets.length > 0 && (
         <Card>
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-slate-300">Budget progress</h3>
-            <Link to="/budgets" className="flex items-center gap-1 text-xs text-brand-400 hover:underline">
-              Manage
+            <h3 className="text-sm font-semibold text-slate-300">Recent transactions</h3>
+            <Link to="/transactions" className="flex items-center gap-1 text-xs text-brand-400 hover:underline">
+              View all
               <ArrowRight className="h-3 w-3" />
             </Link>
           </div>
-          <div className="space-y-3">
-            {budgets.map((b) => {
-              const pct = b.amount_minor > 0 ? Math.min((b.spent_minor / b.amount_minor) * 100, 100) : 0;
-              const over = b.spent_minor > b.amount_minor;
-              const barColor = over ? 'bg-clay-500' : pct > 80 ? 'bg-amber-500' : 'bg-mint-500';
-              return (
-                <div key={b.id}>
-                  <div className="mb-1 flex items-center justify-between text-xs">
-                    <span className="flex items-center gap-1.5 text-slate-300">
-                      <Glyph icon={b.category_icon} className="h-3.5 w-3.5 text-slate-400" /> {b.category_name}
-                    </span>
-                    <span className="tabular-nums text-slate-500">
-                      {formatMoney(b.spent_minor, b.currency, { withSymbol: false })} /{' '}
-                      {formatMoney(b.amount_minor, b.currency, { withSymbol: false })}
-                    </span>
+          {recentState.data === null ? (
+            <LoadingRows />
+          ) : recent.length === 0 ? (
+            <EmptyState
+              title="No transactions yet"
+              description="Tap Add to record your first expense or income."
+            />
+          ) : (
+            <div className="divide-y divide-slate-800">
+              {recent.map((tx, i) => {
+                const route = transferRoute(tx);
+                return (
+                <div key={tx.id} className={`flex items-center justify-between py-2.5 ${phoneOnly(i, PHONE_RECENT)}`}>
+                  <div className="flex min-w-0 items-center gap-3">
+                    {tx.kind === 'transfer' ? (
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-slate-400">
+                        ↔
+                      </span>
+                    ) : (
+                      <CategoryCoin
+                        name={tx.category_name ?? 'Uncategorized'}
+                        color={tx.category_color}
+                        icon={tx.category_icon}
+                        size="sm"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="truncate text-sm text-slate-100">
+                        {tx.kind === 'transfer' ? (isLoanPayment(tx) ? 'Loan payment' : 'Transfer') : tx.category_name ?? 'Uncategorized'}
+                      </div>
+                      <div className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
+                        <span className="shrink-0">{formatRelativeDate(tx.occurred_on)} ·</span>
+                        {!route && <AccountGlyph account={{ icon: tx.account_icon, type: tx.account_type }} size="xs" />}
+                        <span className="truncate">
+                          {route ?? tx.account_name}
+                          {paymentSplit(tx) ? ` · ${paymentSplit(tx)}` : ''}
+                          {tx.note ? ` · ${tx.note}` : ''}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="h-1.5 rounded-full bg-slate-800">
-                    <div
-                      className={`h-full rounded-full transition-all ${barColor}`}
-                      style={{ width: `${pct}%` }}
-                    />
+                  {route ? (
+                    <div className="pl-2">
+                      <TransferAmount t={tx} className="font-display" />
+                    </div>
+                  ) : (
+                  <div
+                    className={`shrink-0 pl-2 font-display tabular-nums text-sm font-semibold ${
+                      tx.amount_minor < 0 ? 'text-clay-400' : 'text-mint-400'
+                    }`}
+                  >
+                    {formatMoney(tx.amount_minor, tx.account_currency, { signed: true })}
                   </div>
+                  )}
                 </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </Card>
-      )}
+        </div>
+      </div>
     </PageShell>
+  );
+}
+
+/**
+ * The budgets closest to their limit (every one that's over, at least), so the
+ * card stays short however many there are. Budgets has them all.
+ */
+function BudgetsCard({ budgets }: { budgets: BudgetWithSpent[] }) {
+  if (budgets.length === 0) return null;
+  const used = (b: BudgetWithSpent) => (b.amount_minor > 0 ? b.spent_minor / b.amount_minor : 0);
+  const over = budgets.filter((b) => b.spent_minor > b.amount_minor).length;
+  const shown = [...budgets].sort((a, b) => used(b) - used(a)).slice(0, Math.max(BUDGETS_SHOWN, over));
+  return (
+    <Card>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-300">
+          Budgets
+          {over > 0 && (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-clay-400">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              {over} over
+            </span>
+          )}
+        </h3>
+        <Link to="/budgets" className="flex items-center gap-1 text-xs text-brand-400 hover:underline">
+          {budgets.length > shown.length ? `All ${budgets.length} budgets` : 'Manage'}
+          <ArrowRight className="h-3 w-3" />
+        </Link>
+      </div>
+      <div className="space-y-3">
+        {shown.map((b) => {
+          const pct = Math.min(used(b) * 100, 100);
+          const isOver = b.spent_minor > b.amount_minor;
+          const barColor = isOver ? 'bg-clay-500' : pct > 80 ? 'bg-amber-500' : 'bg-mint-500';
+          return (
+            <div key={b.id}>
+              <div className="mb-1 flex items-center justify-between text-xs">
+                <span className="flex items-center gap-1.5 text-slate-300">
+                  <Glyph icon={b.category_icon} className="h-3.5 w-3.5 text-slate-400" /> {b.category_name}
+                </span>
+                <span className={`tabular-nums ${isOver ? 'text-clay-400' : 'text-slate-500'}`}>
+                  {formatMoney(b.spent_minor, b.currency, { withSymbol: false })} /{' '}
+                  {formatMoney(b.amount_minor, b.currency, { withSymbol: false })}
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-slate-800">
+                <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Card>
   );
 }
 
@@ -467,7 +487,7 @@ function TotalBalanceCard({ totals }: { totals: CurrencyTotal[] | null }) {
           scheduled EMIs and the like — aren’t included until their date arrives.
         </InfoHint>
       </div>
-      <div className={`mt-3 grid gap-4 ${totals.length > 1 ? 'sm:grid-cols-2 lg:grid-cols-3' : ''}`}>
+      <div className={`mt-3 grid gap-4 ${totals.length > 1 ? 'sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-1' : ''}`}>
         {totals.map((t) => {
           // No icon at zero: a flat dash beside $0.00 reads as a minus sign.
           const TrendIcon = t.balance_minor > 0 ? TrendingUp : t.balance_minor < 0 ? TrendingDown : null;
@@ -484,7 +504,7 @@ function TotalBalanceCard({ totals }: { totals: CurrencyTotal[] | null }) {
                 <Money
                   minor={t.balance_minor}
                   currency={t.currency}
-                  className="font-display text-3xl font-semibold tabular-nums sm:text-4xl"
+                  className="whitespace-nowrap font-display text-3xl font-semibold tabular-nums sm:text-4xl"
                 />
               </div>
               <div className="mt-1 text-xs text-slate-500">
