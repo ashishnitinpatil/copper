@@ -17,6 +17,12 @@ const RELEASES: Release[] = [
     date: '16 December 2026',
     groups: [
       {
+        title: 'Credit cards',
+        items: [
+          'Turned some or all of a card bill into monthly instalments with your bank? Tap “Pay in instalments…” under the bill in Accounts. The bill then asks only for what you didn’t convert, and each later statement asks for one instalment plus any fee and interest. What you owe on the card stays the same.',
+        ],
+      },
+      {
         title: 'Repeating entries',
         items: [
           'A repeating entry can now ask you first. This suits money that comes or goes regularly but changes in amount, like a salary or paying a cook or driver. On its day it waits in a new “To do” list, where you add it with the real amount, or skip it for that time. Until then it still counts in Cashflow. Turn it on with “Ask me first” when you set up or edit a repeating entry.',

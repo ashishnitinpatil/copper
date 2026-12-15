@@ -4,7 +4,7 @@ import { AccountGlyph } from '@/components/accountOptions';
 import { useQuery } from '@/db/useQuery';
 import type { Account } from '@/db/types';
 import { getCardBills, statementName, type CardBill } from '@/features/creditCards/statementEngine';
-import { listCardPlans } from '@/db/queries/cardPlans';
+import { getConversion, listCardPlans, type CardPlanInfo } from '@/db/queries/cardPlans';
 import { instalmentAmount, planProgress, progressLabel, unbilledAfter } from '@/features/creditCards/plans';
 import { Modal } from '@/components/ui/Modal';
 import { useNavigate } from 'react-router-dom';
@@ -12,6 +12,7 @@ import { CalendarClock } from 'lucide-react';
 import { parseDateString, toDateString } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { TransferModal, type TransferDraft } from './TransferModal';
+import { InstalmentPlanSection, PlanIncomplete, type PendingPlan } from './InstalmentPlanSection';
 
 export function useCardBills() {
   return useQuery<CardBill[]>(
@@ -94,7 +95,99 @@ export function CardBillRow({ bill, accounts }: { bill: CardBill; accounts: Acco
  * A card's instalment plans: how far along each is and what's left to bill,
  * running ones first. Tapping one shows its entry in Transactions.
  */
-export function CardPlansModal({ card, onClose }: { card: Account | null; onClose: () => void }) {
+/** Part of a card's statement, converted (or to be) to monthly instalments. */
+export interface Conversion {
+  card: Account;
+  /** The day the statement closed. */
+  statementDate: string;
+  /** What the statement's bill asks for now (less any conversion of it already). */
+  billed: number;
+}
+
+/** The plan that converts some or all of a statement to instalments: start it, see it, change it. */
+export function ConvertModal({ conversion, onClose }: { conversion: Conversion | null; onClose: () => void }) {
+  return (
+    <Modal open={!!conversion} onClose={onClose} title={conversion ? `Pay in instalments · ${conversion.card.name}` : ''}>
+      {conversion && <ConvertForm key={`${conversion.card.id}:${conversion.statementDate}`} {...conversion} onClose={onClose} />}
+    </Modal>
+  );
+}
+
+function ConvertForm({ card, statementDate, billed, onClose }: Conversion & { onClose: () => void }) {
+  const cardId = card.id;
+  const existing = useQuery(
+    useCallback((d) => getConversion(d, cardId, statementDate), [cardId, statementDate]),
+    { deps: ['card_plans', 'accounts'] },
+  );
+  // The statement as it closed: a conversion of it is taken off its bill.
+  const amount = billed + (existing.data?.principal_minor ?? 0);
+  const [pending, setPending] = useState<PendingPlan | null>(null);
+  const [incomplete, setIncomplete] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const onPending = useCallback((p: PendingPlan | null) => {
+    setPending(p);
+    setIncomplete(false);
+  }, []);
+  const save = async () => {
+    if (pending && !pending.valid) {
+      setIncomplete(true);
+      return;
+    }
+    setBusy(true);
+    try {
+      await pending?.save();
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (existing.loading && existing.data == null) return null;
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-300">
+        {statementName(statementDate, card.statement_day!)} (closed {shortDate(statementDate)}):{' '}
+        <span className="font-medium tabular-nums text-slate-100">{formatMoney(amount, card.currency)}</span> to pay
+      </p>
+      <InstalmentPlanSection
+        card={card}
+        transactionId=""
+        amount={amount}
+        date={statementDate}
+        convertedOn={statementDate}
+        onPending={onPending}
+        startEditing={!existing.data}
+      />
+      {incomplete && <PlanIncomplete />}
+      <div className="flex justify-end gap-2 pt-2">
+        {pending ? (
+          <>
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={save} disabled={busy}>
+              Save
+            </Button>
+          </>
+        ) : (
+          <Button variant="ghost" onClick={onClose}>
+            Close
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function CardPlansModal({
+  card,
+  onClose,
+  onOpenConversion,
+}: {
+  card: Account | null;
+  onClose: () => void;
+  /** A conversion has no entry to show: it opens here instead. */
+  onOpenConversion: (plan: CardPlanInfo) => void;
+}) {
   const navigate = useNavigate();
   const cardId = card?.id ?? '';
   const plans = useQuery(
@@ -115,7 +208,8 @@ export function CardPlansModal({ card, onClose }: { card: Account | null; onClos
               type="button"
               onClick={() => {
                 onClose();
-                navigate(`/transactions?account=${plan.card_id}&from=${plan.tx_date}&to=${plan.tx_date}`);
+                if (plan.converted_on) onOpenConversion(plan);
+                else navigate(`/transactions?account=${plan.card_id}&from=${plan.tx_date}&to=${plan.tx_date}`);
               }}
               className="flex w-full items-start justify-between gap-3 py-3 text-left hover:bg-slate-800/40"
             >

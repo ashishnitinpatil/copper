@@ -46,7 +46,16 @@ import {
 import { getLoanStats, loanTerms, type LoanStats } from '@/db/queries/loans';
 import { LoanPaymentModal } from './LoanPaymentModal';
 import { TransferModal, type TransferDraft } from './TransferModal';
-import { billNote, CardPlansModal, dueText, payDraft, useCardBills, useCardPlanTotals } from './CardBills';
+import {
+  billNote,
+  CardPlansModal,
+  ConvertModal,
+  dueText,
+  payDraft,
+  useCardBills,
+  useCardPlanTotals,
+  type Conversion,
+} from './CardBills';
 import type { CardBill } from '@/features/creditCards/statementEngine';
 import { getSavedOrder, ORDER_OPTIONS, saveOrder, useSortedAccounts, type AccountOrder } from '@/components/accountOrder';
 
@@ -115,6 +124,7 @@ export function Accounts() {
   const [payingLoan, setPayingLoan] = useState<string | null>(null);
   const [payingCard, setPayingCard] = useState<TransferDraft | null>(null);
   const [plansOf, setPlansOf] = useState<Account | null>(null);
+  const [converting, setConverting] = useState<Conversion | null>(null);
   const billsQuery = useCardBills();
   const bills = useMemo(() => new Map((billsQuery.data ?? []).map((b) => [b.account.id, b])), [billsQuery.data]);
   const planTotals = useCardPlanTotals().data ?? new Map<string, { count: number; left: number }>();
@@ -229,6 +239,7 @@ export function Accounts() {
                 onPay={() => setPayingLoan(acct.id)}
                 bill={bills.get(acct.id)}
                 onPayBill={() => setPayingCard(payDraft(acct, accounts, bills.get(acct.id)))}
+                onConvert={(bill) => setConverting({ card: acct, statementDate: bill.statementDate, billed: bill.amount })}
                 plans={planTotals.get(acct.id)}
                 onShowPlans={() => setPlansOf(acct)}
                 compact={phone}
@@ -261,7 +272,22 @@ export function Accounts() {
       )}
 
       <TransferModal open={!!payingCard} draft={payingCard} accounts={unarchived} onClose={() => setPayingCard(null)} />
-      <CardPlansModal card={plansOf} onClose={() => setPlansOf(null)} />
+      <CardPlansModal
+        card={plansOf}
+        onClose={() => setPlansOf(null)}
+        onOpenConversion={(plan) => {
+          const card = accounts.find((a) => a.id === plan.card_id);
+          const bill = bills.get(plan.card_id);
+          if (card) {
+            setConverting({
+              card,
+              statementDate: plan.converted_on!,
+              billed: bill?.statementDate === plan.converted_on ? bill.amount : 0,
+            });
+          }
+        }}
+      />
+      <ConvertModal conversion={converting} onClose={() => setConverting(null)} />
       <LoanPaymentModal
         open={payingLoan !== null}
         loanId={payingLoan}
@@ -293,6 +319,8 @@ interface AccountCardProps {
   /** A card's latest bill, when it owed money at its statement. */
   bill?: CardBill;
   onPayBill: () => void;
+  /** Convert some or all of the unpaid bill to instalments. */
+  onConvert: (bill: CardBill) => void;
   /** Instalment plans on a card still billing. */
   plans?: { count: number; left: number };
   onShowPlans?: () => void;
@@ -309,6 +337,7 @@ function AccountCard({
   onPay,
   bill,
   onPayBill,
+  onConvert,
   plans,
   onShowPlans,
   compact,
@@ -455,16 +484,21 @@ function AccountCard({
           </button>
         </div>
       )}
-      <div className="-mt-1 flex items-center gap-3 px-3 pb-3 sm:px-4 sm:pb-4">
+      <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-3 sm:px-4 sm:pb-4">
         {isLoan && balanceMinor < 0 && (
           <Button size="sm" variant="secondary" onClick={onPay}>
             Record payment
           </Button>
         )}
         {bill && !bill.paid && (
-          <Button size="sm" variant="secondary" onClick={onPayBill}>
-            Pay bill
-          </Button>
+          <>
+            <Button size="sm" variant="secondary" onClick={onPayBill}>
+              Pay bill
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => onConvert(bill)}>
+              Pay in instalments…
+            </Button>
+          </>
         )}
         <Link
           to={`/transactions?account=${account.id}`}

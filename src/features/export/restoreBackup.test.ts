@@ -200,6 +200,25 @@ describe('planRestore', () => {
     expect(decodeInserts(stmts, 'transaction_tags')).toHaveLength(1);
   });
 
+  it('keeps a plan that converts part of a statement, which has no entry', () => {
+    const stmts = planRestore(
+      makeBackup({
+        accounts: [{ id: 'c1', name: 'Card' }],
+        transactions: [{ id: 't1', account_id: 'c1', amount_minor: -1 }],
+        card_plans: [
+          { id: 'p1', card_id: 'c1', transaction_id: 't1', converted_on: null },
+          { id: 'p2', card_id: 'c1', transaction_id: '', converted_on: '2026-12-11' },
+          { id: 'p3', card_id: 'c1', transaction_id: 'ghost', converted_on: null }, // orphan
+          { id: 'p4', card_id: 'ghost', transaction_id: '', converted_on: '2026-12-11' }, // orphan
+        ],
+      }),
+      counter(),
+    );
+    const plans = decodeInserts(stmts, 'card_plans');
+    expect(plans.map((p) => p.converted_on)).toEqual([null, '2026-12-11']);
+    expect(plans[1].transaction_id).toBe('');
+  });
+
   it('emits one INSERT statement per row', () => {
     // Single-row inserts are the cr-sqlite-safe form; guard against a
     // reintroduced multi-row batching regression.

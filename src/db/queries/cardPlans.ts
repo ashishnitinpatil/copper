@@ -16,21 +16,31 @@ export interface CardPlanInfo extends CardPlan {
 }
 
 // Plans whose card or entry is gone drop out here (no foreign keys to cascade).
-const PLANS = `SELECT p.*, a.statement_day, a.name AS card_name, t.occurred_on AS tx_date, t.note AS tx_note,
-    -t.amount_minor AS tx_amount
+// A balance conversion has no entry: its date is the statement it converted.
+const PLANS = `SELECT p.*, a.statement_day, a.name AS card_name,
+    COALESCE(t.occurred_on, p.converted_on) AS tx_date,
+    CASE WHEN t.id IS NULL THEN 'Statement in instalments' ELSE t.note END AS tx_note,
+    COALESCE(-t.amount_minor, p.principal_minor) AS tx_amount
   FROM card_plans p
   JOIN accounts a ON a.id = p.card_id AND a.statement_day IS NOT NULL
-  JOIN transactions t ON t.id = p.transaction_id`;
+  LEFT JOIN transactions t ON t.id = p.transaction_id
+  WHERE (t.id IS NOT NULL OR p.converted_on IS NOT NULL)`;
 
 export async function listCardPlans(db: DB, cardId?: string): Promise<CardPlanInfo[]> {
   return db.execO<CardPlanInfo>(
-    `${PLANS} ${cardId ? 'WHERE p.card_id = ?' : ''} ORDER BY t.occurred_on`,
+    `${PLANS} ${cardId ? 'AND p.card_id = ?' : ''} ORDER BY tx_date`,
     cardId ? [cardId] : [],
   );
 }
 
 export async function getPlanForTransaction(db: DB, transactionId: string): Promise<CardPlanInfo | null> {
-  const [plan] = await db.execO<CardPlanInfo>(`${PLANS} WHERE p.transaction_id = ?`, [transactionId]);
+  const [plan] = await db.execO<CardPlanInfo>(`${PLANS} AND p.transaction_id = ?`, [transactionId]);
+  return plan ?? null;
+}
+
+/** The plan converting part of a card's statement (closed on `statementDate`), if there is one. */
+export async function getConversion(db: DB, cardId: string, statementDate: string): Promise<CardPlanInfo | null> {
+  const [plan] = await db.execO<CardPlanInfo>(`${PLANS} AND p.card_id = ? AND p.converted_on = ?`, [cardId, statementDate]);
   return plan ?? null;
 }
 
@@ -46,7 +56,8 @@ export type CardPlanInput = Pick<
   | 'first_statement'
   | 'interest_upfront'
   | 'share_bp'
-> & {
+> &
+  Partial<Pick<CardPlan, 'converted_on'>> & {
   /** Statements already past whose interest is recorded some other way: skip adding it. */
   billedThrough?: string;
 };
@@ -55,8 +66,8 @@ export async function createCardPlan(db: DB, input: CardPlanInput): Promise<stri
   const id = uuid();
   await db.exec(
     `INSERT INTO card_plans (id, card_id, transaction_id, principal_minor, months, rate_bp, method, fee_minor,
-       first_statement, billed_through, created_at, interest_upfront, share_bp)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       first_statement, billed_through, created_at, interest_upfront, share_bp, converted_on)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       input.card_id,
@@ -71,6 +82,7 @@ export async function createCardPlan(db: DB, input: CardPlanInput): Promise<stri
       nowIso(),
       input.interest_upfront,
       input.share_bp,
+      input.converted_on ?? null,
     ],
   );
   await materializeCardPlans(db);
@@ -103,7 +115,7 @@ export async function updateCardPlan(
       id,
     ],
   );
-  const [plan] = await db.execO<CardPlanInfo>(`${PLANS} WHERE p.id = ?`, [id]);
+  const [plan] = await db.execO<CardPlanInfo>(`${PLANS} AND p.id = ?`, [id]);
   // Not once settled: the refund was worked out from the old figure.
   if (plan && interestUpfront(plan) && !plan.settled_on) {
     await db.exec('UPDATE transactions SET amount_minor = ?, note = ? WHERE id = ?', [
@@ -219,6 +231,9 @@ export async function materializeCardPlans(db: DB, today: string = toDateString(
     // What goes on when the plan starts, once, dated with the entry: interest
     // put on up front, and the fee (billed_through then moves to that date).
     const starting = plan.billed_through < plan.tx_date && plan.tx_date <= today;
+    // A balance conversion is made after its statement closed: what goes on at
+    // the start is dated the day it's recorded, so it's on the next bill.
+    const startOn = plan.converted_on ? today : plan.tx_date;
     const allInterest = upfront && starting ? totalInterest(plan, plan.statement_day) : 0;
     const startFee = starting && feeAtStart(plan) ? plan.fee_minor : 0;
     const due = planSchedule(plan, plan.statement_day).filter(
@@ -231,9 +246,9 @@ export async function materializeCardPlans(db: DB, today: string = toDateString(
     if (startFee > 0 || due.some((i) => i.fee > 0)) feeCat ??= await partCategory(db, 'fee');
     const rows: [string, string, number, string, string][] = [];
     if (allInterest > 0) {
-      rows.push([`plan:${plan.id}:interest`, interestCat!, allInterest, plan.tx_date, `Interest for all ${plan.months} instalments · ${name}`]);
+      rows.push([`plan:${plan.id}:interest`, interestCat!, allInterest, startOn, `Interest for all ${plan.months} instalments · ${name}`]);
     }
-    if (startFee > 0) rows.push([`plan:${plan.id}:fee`, feeCat!, startFee, plan.tx_date, `Processing fee · ${name}`]);
+    if (startFee > 0) rows.push([`plan:${plan.id}:fee`, feeCat!, startFee, startOn, `Processing fee · ${name}`]);
     for (const i of due) {
       if (!upfront && i.interest > 0) {
         rows.push([`plan:${plan.id}:${i.statement}:interest`, interestCat!, i.interest, i.statement, `Interest ${i.n}/${plan.months} · ${name}`]);

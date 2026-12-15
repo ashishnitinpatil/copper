@@ -177,4 +177,10 @@ export interface CardPlan {
   interest_upfront: number | null;
   /** A balance transfer: each statement bills this share of the amount (300 is 3%), the last one the rest; null: equal instalments. */
   share_bp: number | null;
+  /**
+   * Part of a statement's balance converted, not one entry (transaction_id ''):
+   * the date that statement closed. Its bill asks for that much less; the
+   * instalments start on the next one.
+   */
+  converted_on: string | null;
 }

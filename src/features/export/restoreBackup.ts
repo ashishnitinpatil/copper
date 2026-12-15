@@ -184,8 +184,10 @@ export function planRestore(backup: BackupFile, newId: () => string = uuid): Sta
         values.template_json = JSON.stringify({ ...tpl, account_id: accountId, category_id: categoryId });
       }
 
-      // Drop orphans: a required parent that vanished in the remap.
-      if (required.some((c) => c in values && (values[c] == null || values[c] === ''))) continue;
+      // Drop orphans: a required parent that vanished in the remap. A plan that
+      // converts part of a statement has no entry of its own.
+      const own = table === 'card_plans' && row.converted_on ? ['transaction_id'] : [];
+      if (required.some((c) => !own.includes(c) && c in values && (values[c] == null || values[c] === ''))) continue;
 
       const placeholders = cols.map(() => '?').join(', ');
       stmts.push({

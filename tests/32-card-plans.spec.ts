@@ -34,6 +34,58 @@ async function saveAndReopen(page: Page, dialog: Locator, row: string) {
 }
 
 test.describe('Card instalment plans', () => {
+  test('part of a statement converted: the bill asks for the rest, then one instalment a month', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-01-12T09:00:00'));
+    // After fees started going on when a plan starts (FEE_AT_START_FROM).
+    await cardWithSpending(page);
+    await page.goto('/accounts');
+    await waitForDB(page);
+    const card = page.locator('main div.rounded-xl', { hasText: 'Mashreq' }).filter({ has: page.getByRole('button', { name: 'Pay bill' }) }).last();
+    await card.getByRole('button', { name: 'Pay in instalments…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Pay in instalments · Mashreq' });
+    await expect(dialog).toContainText('₹13,000.00');
+    await expect(dialog.getByLabel('Amount converted')).toHaveValue('13000');
+    await expect(dialog.getByLabel('First instalment')).toHaveValue('2027-02-03');
+    await dialog.getByLabel('Amount converted').fill('10000');
+    await dialog.getByLabel('Months', { exact: true }).fill('10');
+    await dialog.getByLabel('Processing fee').fill('100');
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    // The card still owes it all (and the fee, on today); the bill asks for the rest.
+    await expect(page.getByRole('button', { name: /1 instalment plan · ₹10,000\.00 still to be billed/ })).toBeVisible();
+    expect(
+      await appSql(page, "SELECT occurred_on, amount_minor, note FROM transactions WHERE id LIKE 'plan:%'"),
+    ).toEqual([['2027-01-12', -10_000, 'Processing fee · Statement in instalments']]);
+    await expect(card).toContainText('₹13,100.00');
+    await page.goto('/dashboard');
+    await waitForDB(page);
+    const reminder = page.locator('div', { has: page.getByRole('heading', { name: 'To do', exact: true }) }).last();
+    await expect(reminder).toContainText('3,000.00 on the');
+
+    // Reopened from the card's plans: it shows, and can be changed.
+    await page.goto('/accounts');
+    await waitForDB(page);
+    await page.getByRole('button', { name: /1 instalment plan/ }).click();
+    await page.getByRole('dialog', { name: 'Instalment plans · Mashreq' }).getByRole('button', { name: /Statement in instalments/ }).click();
+    await expect(dialog.getByText('Instalments · 0 of 10 billed')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Change plan' }).click();
+    await expect(dialog.getByLabel('Amount converted')).toHaveValue('10000');
+    await dialog.getByLabel('Amount converted').fill('14000');
+    await expect(dialog.getByText('That’s more than this statement’s total (₹13,000.00).')).toBeVisible();
+    await dialog.getByLabel('Amount converted').fill('13000');
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    // All of it converted: nothing to pay on this statement.
+    await expect(card.getByRole('button', { name: 'Pay bill' })).toHaveCount(0);
+
+    // The next statement bills the first instalment and the fee.
+    await page.clock.setFixedTime(new Date('2027-02-05T09:00:00'));
+    await page.goto('/dashboard');
+    await waitForDB(page);
+    await expect(reminder).toContainText('1,400.00 on the');
+  });
+
   test('a balance transfer: a share each month, the rest on the last bill', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-11-12T09:00:00'));
     await cardWithSpending(page);

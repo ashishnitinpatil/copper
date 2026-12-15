@@ -9,6 +9,7 @@ import type { Account } from '@/db/types';
 import {
   createCardPlan,
   deleteCardPlan,
+  getConversion,
   getPlanForTransaction,
   settleCardPlan,
   updateCardPlan,
@@ -61,6 +62,11 @@ interface Props {
   onPending: (plan: PendingPlan | null) => void;
   /** Open with the plan form showing (for an entry with no plan yet). */
   startEditing?: boolean;
+  /**
+   * Part of a statement converted, not an entry (transactionId ''): `date` is
+   * the day that statement closed, `amount` what it asked for.
+   */
+  convertedOn?: string;
 }
 
 const shortDate = (s: string) =>
@@ -115,9 +121,13 @@ export function usePlanDeleteWarning(entryId: string | undefined) {
  * a loan on the card), and later see how far along it is, change it, or settle
  * the rest early.
  */
-export function InstalmentPlanSection({ card, transactionId, amount, date, onPending, startEditing }: Props) {
+export function InstalmentPlanSection({ card, transactionId, amount, date, onPending, startEditing, convertedOn }: Props) {
+  const cardId = card.id;
   const planQ = useQuery(
-    useCallback((d) => getPlanForTransaction(d, transactionId), [transactionId]),
+    useCallback(
+      (d) => (convertedOn ? getConversion(d, cardId, convertedOn) : getPlanForTransaction(d, transactionId)),
+      [transactionId, cardId, convertedOn],
+    ),
     { deps: ['card_plans', 'transactions', 'accounts'] },
   );
   const [mode, setMode] = useState<'idle' | 'edit' | 'settle'>(startEditing ? 'edit' : 'idle');
@@ -138,7 +148,11 @@ export function InstalmentPlanSection({ card, transactionId, amount, date, onPen
         <PlanSummary plan={plan} currency={card.currency} />
       ) : mode === 'idle' ? (
         <div className="flex items-center justify-between gap-3">
-          <p className="text-xs text-slate-400">Converted to monthly instalments (EPP), a balance transfer, or a loan on the card?</p>
+          <p className="text-xs text-slate-400">
+            {convertedOn
+              ? 'Did you turn some or all of this statement into monthly instalments? Add the plan.'
+              : 'Converted to monthly instalments (EPP), a balance transfer, or a loan on the card?'}
+          </p>
           <Button size="sm" variant="secondary" onClick={() => setMode('edit')}>
             <CalendarClock className="h-4 w-4" />
             Pay in instalments…
@@ -153,6 +167,7 @@ export function InstalmentPlanSection({ card, transactionId, amount, date, onPen
           amount={amount}
           date={date}
           plan={plan}
+          convertedOn={convertedOn}
           onPending={onPending}
           onDone={() => setMode('idle')}
         />
@@ -216,6 +231,7 @@ function PlanForm({
   plan,
   onPending,
   onDone,
+  convertedOn,
 }: Props & { plan: CardPlanInfo | null; onDone: () => void }) {
   const db = useDB();
   const currency = card.currency;
@@ -223,9 +239,10 @@ function PlanForm({
   const today = toDateString();
   // The statement the entry lands on, and the two after it.
   const firstChoices = useMemo(() => {
-    const first = nextDueDate(date, statementDay);
+    // A statement converted after it closed: its instalments start on the next one.
+    const first = convertedOn ? dueDateAfter(date, 1, statementDay) : nextDueDate(date, statementDay);
     return [0, 1, 2].map((n) => dueDateAfter(first, n, statementDay));
-  }, [date, statementDay]);
+  }, [date, statementDay, convertedOn]);
 
   const [principalInput, setPrincipalInput] = useState(
     String(fromMinor(plan?.principal_minor ?? amount, currency)),
@@ -280,7 +297,9 @@ function PlanForm({
   const upfrontCharged = !plan && upfront && totalInterest > 0 && date <= today;
   // The fee goes on the card when the plan starts: charged already, for an entry dated today or before.
   const pastFee = !plan && fee != null && fee > 0 && date <= today;
-  const pastCharges = upfrontCharged || pastFee || (!upfront && pastStatements.some((i) => i.interest > 0));
+  // A conversion's fee and interest go on the day it's saved: none are charged yet.
+  const pastCharges =
+    !convertedOn && (upfrontCharged || pastFee || (!upfront && pastStatements.some((i) => i.interest > 0)));
   const skipThrough = [date, ...pastStatements.map((i) => i.statement)].sort().pop()!;
   const addPast = addPastChoice ?? pastStatements.length === 0;
   const money = (n: number) => formatMoney(n, currency);
@@ -297,6 +316,7 @@ function PlanForm({
         transaction_id: transactionId,
         interest_upfront: upfront ? 1 : 0,
         billedThrough: pastCharges && !addPast ? skipThrough : '',
+        converted_on: convertedOn ?? null,
       });
     }
   };
@@ -322,8 +342,9 @@ function PlanForm({
   return (
     <div className="space-y-3">
       <p className="text-xs text-slate-400">
-        The whole amount stays on the card as this one entry; no entries are added for the instalments. Each bill
-        just asks for that month’s share. Change this entry later and the plan follows it.
+        {convertedOn
+          ? `The amount you convert comes off this statement’s bill. Each later statement then bills one instalment. What you owe on the card stays the same, spread over more months; any fee or interest is added when it’s charged.`
+          : 'The whole amount stays on the card as this one entry; no entries are added for the instalments. Each bill just asks for that month’s share. Change this entry later and the plan follows it.'}
       </p>
       <div className="grid grid-cols-2 gap-3">
         <Input
@@ -418,7 +439,9 @@ function PlanForm({
         </label>
       )}
       {principal != null && principal > amount && (
-        <p className="text-xs text-danger">More than the entry itself ({money(amount)}).</p>
+        <p className="text-xs text-danger">
+          {convertedOn ? 'That’s more than this statement’s total' : 'More than the entry itself'} ({money(amount)}).
+        </p>
       )}
       {pastCharges && (
         <label className="flex items-start gap-2 text-xs text-slate-400">
@@ -433,7 +456,9 @@ function PlanForm({
         </label>
       )}
 
-      <p className="text-xs text-slate-400">{plan ? 'Changes are saved' : 'The plan starts'} when you save the entry.</p>
+      {!convertedOn && (
+        <p className="text-xs text-slate-400">{plan ? 'Changes are saved' : 'The plan starts'} when you save the entry.</p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {plan ? (
           <Button size="sm" variant="ghost" onClick={remove} disabled={busy}>
@@ -442,9 +467,12 @@ function PlanForm({
         ) : (
           <span />
         )}
-        <Button size="sm" variant="ghost" onClick={onDone} disabled={busy}>
-          {plan ? 'Keep the plan as it was' : 'Don’t pay in instalments'}
-        </Button>
+        {/* A new conversion's dialog has its own Cancel. */}
+        {(plan || !convertedOn) && (
+          <Button size="sm" variant="ghost" onClick={onDone} disabled={busy}>
+            {plan ? 'Keep the plan as it was' : 'Don’t pay in instalments'}
+          </Button>
+        )}
       </div>
       {plan && (
         <p className="text-[11px] text-slate-500">

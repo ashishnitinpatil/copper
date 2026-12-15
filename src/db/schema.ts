@@ -101,7 +101,8 @@ CREATE TABLE IF NOT EXISTS card_plans (
   settled_on       TEXT,
   settle_fee_minor INTEGER,
   interest_upfront INTEGER,
-  share_bp         INTEGER
+  share_bp         INTEGER,
+  converted_on     TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_card_plans_card ON card_plans(card_id);
