@@ -112,6 +112,7 @@ describe('parseMonefyCsv', () => {
       '01/01/2020,Cash,Groceries,-10,AED,-10,AED,',
       '01/01/2020,FAB Blue CC,Groceries,-10,AED,-10,AED,',
       '01/01/2020,ZEI Savings,Salary,1000,AED,1000,AED,',
+      '01/01/2020,Checking,Salary,1000,AED,1000,AED,',
       '01/01/2020,Splitwise,Eating out,-10,AED,-10,AED,',
       '01/01/2020,LivX Crypto,Investment,-10,AED,-10,AED,',
     );
@@ -120,6 +121,7 @@ describe('parseMonefyCsv', () => {
     expect(byName['Cash']).toBe('cash');
     expect(byName['FAB Blue CC']).toBe('credit_card');
     expect(byName['ZEI Savings']).toBe('bank');
+    expect(byName['Checking']).toBe('bank');
     expect(byName['Splitwise']).toBe('loan');
     expect(byName['LivX Crypto']).toBe('other');
   });

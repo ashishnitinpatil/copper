@@ -89,3 +89,30 @@ test('turned off, it adds its dates by itself again', async ({ page }) => {
   await expect(modal).toBeHidden();
   await expect.poll(() => added(page)).toEqual([['2026-12-15', -50000]]);
 });
+
+test('a rule kept with a minus sign shows one, and Add starts from the amount', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-15T09:00:00'));
+  await resetAndLoad(page, '/dashboard');
+  await waitForDB(page);
+  const [[cash]] = (await appSql(page, "SELECT id FROM accounts WHERE name = 'Cash'")) as string[][];
+  await appSql(
+    page,
+    `INSERT INTO recurring_rules (id, template_json, rrule, next_run_on, created_at) VALUES ('r', ?, ?, '2026-12-13', '2026-12-01')`,
+    [
+      JSON.stringify({ account_id: cash, category_id: null, amount_minor: -4200, kind: 'expense', note: 'Water bill', ask: true }),
+      'DTSTART:20261213T000000Z\nFREQ=MONTHLY;INTERVAL=1',
+    ],
+  );
+  await reloadAfterWrites(page, '/dashboard');
+  await waitForDB(page);
+  const row = page.locator('li', { hasText: 'Water bill' });
+  await expect(row).toContainText('42.00');
+  expect(await row.textContent()).not.toMatch(/[−-]{2}|[−-]\s*[−-]/);
+  await row.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(row.getByLabel(/^Amount for/)).toHaveValue('42');
+
+  // Waiting, it counts in the forecast as of today.
+  await page.goto('/cashflow');
+  await waitForDB(page);
+  await expect(page.locator('main')).toContainText('Water bill');
+});

@@ -83,6 +83,13 @@ test.describe('Dashboard', () => {
 });
 
 test.describe('Dashboard, kept short', () => {
+  test('one currency: its account count sits on the balance heading’s line', async ({ page }) => {
+    await resetAndLoad(page, '/dashboard');
+    await waitForDB(page);
+    const heading = page.getByText('Total balance', { exact: true }).locator('..');
+    await expect(heading).toContainText(/\d+ accounts? · [A-Z]{3}/);
+  });
+
   async function busyMonth(page: import('@playwright/test').Page) {
     await page.clock.setFixedTime(new Date('2026-12-15T09:00:00'));
     await resetAndLoad(page, '/dashboard');

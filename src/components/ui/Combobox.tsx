@@ -157,13 +157,31 @@ export function Combobox({
     return () => document.removeEventListener('pointerdown', onPointer);
   }, [open]);
 
+  // Phones: the field moves to the top so the list fits above the keyboard;
+  // closing puts the page (and any dialog) back where it was.
+  useLayoutEffect(() => {
+    if (!open || !window.matchMedia(PHONE).matches) return;
+    const saved: [Element, number][] = [];
+    for (let el = containerRef.current?.parentElement; el; el = el.parentElement) {
+      if (el.scrollTop > 0 || el.scrollHeight > el.clientHeight) saved.push([el, el.scrollTop]);
+    }
+    const pageY = window.scrollY;
+    containerRef.current?.scrollIntoView({ block: 'start' });
+    return () => {
+      // After the keyboard has gone, or the browser scrolls the field back into view itself.
+      requestAnimationFrame(() => {
+        for (const [el, top] of saved) el.scrollTop = top;
+        window.scrollTo(0, pageY);
+      });
+    };
+  }, [open]);
+
   // Keep the portalled menu glued to the trigger as the page/modal scrolls.
   useLayoutEffect(() => {
     if (!open) {
       setPos(null);
       return;
     }
-    if (window.matchMedia(PHONE).matches) containerRef.current?.scrollIntoView({ block: 'start' });
     updatePosition();
     const onScroll = () => updatePosition();
     window.addEventListener('scroll', onScroll, true);

@@ -53,7 +53,7 @@ const FEATURES: Feature[] = [
   {
     icon: Repeat,
     title: 'Repeating entries',
-    desc: 'Salary, rent and subscriptions add themselves on the day, and show up ahead of time in your forecast.',
+    desc: 'Rent and subscriptions add themselves on the day. For amounts that change, like a water bill or a cook’s pay, Copper asks first: add the real amount, or skip it.',
     tag: 'set once',
   },
   {
@@ -95,11 +95,11 @@ const SHOTS: { src: string; alt: string; title: string; desc: string }[] = [
 const OWED: { title: string; desc: string }[] = [
   {
     title: 'Card bills',
-    desc: 'Give a card its statement and due days, and Copper works out each bill, when it’s due, and whether you’ve paid it.',
+    desc: 'Tell Copper your card’s statement day and due day, and it works out each bill, when it’s due, and whether you’ve paid it. Bills you still need to pay wait in To do on your Dashboard.',
   },
   {
     title: 'Instalment plans',
-    desc: 'Spread a big purchase over months, with or without interest. Its entry shows how far along it is: “Instalments · 3 of 12”.',
+    desc: 'Spread a big purchase, or a whole card bill, over months, with or without interest. Copper shows how far along each plan is: “Instalments · 3 of 12”.',
   },
   {
     title: 'Loans',
@@ -142,7 +142,7 @@ const FAQ: { q: string; a: string; link?: { to: string; label: string } }[] = [
   },
   {
     q: 'Can it keep track of credit cards and loans?',
-    a: 'Yes. Copper works out each card bill and its due date, follows purchases paid in instalments, and splits loan payments into what pays down the loan and what’s interest. All of them show up ahead of time in the Cashflow forecast.',
+    a: 'Yes. Copper works out each card bill and its due date, keeps track of purchases and card bills you pay in instalments, and splits loan payments into what pays down the loan and what’s interest. All of them show up ahead of time in the Cashflow forecast.',
   },
   {
     q: 'Does it work on my phone, and offline?',
@@ -246,7 +246,7 @@ export function Landing() {
           <FullSize src="/screens/dashboard.webp">
             <img
               src="/screens/dashboard.webp"
-              alt="Copper's dashboard: a total balance of $25,747, and this month's spending by category as a donut chart and bars"
+              alt="Copper's dashboard: the total balance, a water bill waiting in To do with Skip and Add, this month's spending by category, and the accounts"
               width={2560}
               height={1600}
               className="w-full rounded-xl border border-[#E7C9A8]/30 shadow-[0_30px_80px_-20px_rgba(20,13,9,0.55)] sm:w-[88%] sm:rounded-2xl"

@@ -59,7 +59,8 @@ export function WaitingRow({ item, accounts, categories }: { item: Waiting; acco
     }
   };
 
-  const money = `${tpl.kind === 'income' ? '+' : '−'}${formatMoney(tpl.amount_minor, currency)}`;
+  // A rule's stored amount may carry the sign or not; the kind decides it.
+  const money = `${tpl.kind === 'income' ? '+' : '−'}${formatMoney(Math.abs(tpl.amount_minor), currency)}`;
   return (
     <li className="py-2.5">
       <div className="flex items-center gap-3">
@@ -83,7 +84,7 @@ export function WaitingRow({ item, accounts, categories }: { item: Waiting; acco
             <Button size="sm" variant="ghost" title="Not this time" onClick={() => settle(false)} disabled={busy}>
               Skip
             </Button>
-            <Button size="sm" onClick={() => setAmountInput(String(fromMinor(tpl.amount_minor, currency)))} disabled={busy}>
+            <Button size="sm" onClick={() => setAmountInput(String(fromMinor(Math.abs(tpl.amount_minor), currency)))} disabled={busy}>
               Add
             </Button>
           </div>

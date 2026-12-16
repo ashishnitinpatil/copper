@@ -35,6 +35,15 @@ const RELEASES: Release[] = [
           'On a wide screen it uses two columns, so you can see more.',
           'Budgets are now on one card. It shows the three closest to their limit, plus any you’ve gone over, with a link to all your budgets. It replaces the separate “Over budget” and “Budget progress” cards.',
           '“To do”, at the top of the Dashboard, lists what needs you: repeating entries waiting to be added or skipped, and card bills not paid yet. Transactions shows the waiting entries at the top too.',
+          'The total balance card is shorter: if you use one currency, your account count now sits beside “Total balance”.',
+        ],
+      },
+      {
+        title: 'Fixes',
+        items: [
+          'On a phone, choosing from a list (or closing it with Back) now leaves the page where it was, instead of scrolled up.',
+          'Entries waiting in “To do” could show their amount with two minus signs.',
+          'Importing from Monefy now recognises accounts named “Checking” or “Current account” as bank accounts, so they’re included in your Cashflow forecast.',
         ],
       },
     ],

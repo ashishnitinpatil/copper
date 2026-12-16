@@ -480,15 +480,20 @@ function TotalBalanceCard({ totals }: { totals: CurrencyTotal[] | null }) {
     );
   }
 
+  const accountsText = (t: CurrencyTotal) => `${t.account_count} account${t.account_count === 1 ? '' : 's'} · ${t.currency}`;
+  // One currency: its count goes on the heading's line, keeping the card short.
+  // Several: each total keeps its own count under it.
+  const single = totals.length === 1;
   return (
     <Card>
-      <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-slate-500">
+      <div className="flex items-center gap-2 text-xs text-slate-500">
         <Wallet className="h-3.5 w-3.5" />
-        Total balance
+        <span className="uppercase tracking-wide">Total balance</span>
         <InfoHint label="How the balance is calculated" title="As of today">
           Balances count transactions up to today only. Future-dated entries —
           scheduled EMIs and the like — aren’t included until their date arrives.
         </InfoHint>
+        {single && <span className="ml-auto">{accountsText(totals[0])}</span>}
       </div>
       <div className={`mt-3 grid gap-4 ${totals.length > 1 ? 'sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-1' : ''}`}>
         {totals.map((t) => {
@@ -510,9 +515,7 @@ function TotalBalanceCard({ totals }: { totals: CurrencyTotal[] | null }) {
                   className="whitespace-nowrap font-display text-3xl font-semibold tabular-nums sm:text-4xl"
                 />
               </div>
-              <div className="mt-1 text-xs text-slate-500">
-                {t.account_count} account{t.account_count === 1 ? '' : 's'} · {t.currency}
-              </div>
+              {!single && <div className="mt-1 text-xs text-slate-500">{accountsText(t)}</div>}
             </div>
           );
         })}

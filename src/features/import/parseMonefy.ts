@@ -95,7 +95,7 @@ function inferAccountType(name: string): AccountType {
   const n = name.toLowerCase();
   if (/(^|\s)cc$/.test(n) || /\bcredit\b/.test(n)) return 'credit_card';
   if (n === 'cash') return 'cash';
-  if (/savings?|bank|fab|cbd|dib|mashreq|mshrq|citi|nio/.test(n)) return 'bank';
+  if (/savings?|bank|checking|chequing|current account|fab|cbd|dib|mashreq|mshrq|citi|nio/.test(n)) return 'bank';
   if (/crypto|etoro|invest/.test(n)) return 'other';
   if (/splitwise|reimbursement|dad|patil|sneha|football|fines/.test(n)) return 'loan';
   return 'other';

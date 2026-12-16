@@ -191,6 +191,23 @@ async function addDebts(page) {
   await page.getByRole('dialog').waitFor({ state: 'detached' });
 }
 
+/** A water bill set to ask first, due two days ago: it waits in the Dashboard's To do. */
+async function addAskFirst(page) {
+  await page.evaluate(async () => {
+    const db = await window.__copperDb;
+    const { createRecurringRule } = await import('/src/db/queries/recurring.ts');
+    const [[checking]] = await db.execA("SELECT id FROM accounts WHERE name = 'Checking'");
+    const [[bills]] = await db.execA("SELECT id FROM categories WHERE name = 'Utility bills'");
+    const d = new Date();
+    d.setDate(d.getDate() - 2);
+    const on = d.toLocaleDateString('en-CA');
+    await createRecurringRule(db, {
+      template: { account_id: checking, category_id: bills, amount_minor: -4200, kind: 'expense', note: 'Water bill', ask: true },
+      rrule: `DTSTART:${on.replace(/-/g, '')}T000000Z\nFREQ=MONTHLY;INTERVAL=1`, next_run_on: on,
+    });
+  });
+}
+
 /** Saves what's on screen now (or just `part` of it) as WebP. */
 async function shoot(page, name, part) {
   const png = await (part ?? page).screenshot();
@@ -205,6 +222,7 @@ try {
   const page = await context.newPage();
   await onboard(page);
   await importBook(page);
+  await addAskFirst(page);
   await open(page, '/dashboard');
   // A new book's getting-started checklist and its back-up reminder aren't what
   // the app looks like in use.

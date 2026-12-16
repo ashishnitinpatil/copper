@@ -92,16 +92,22 @@ test.describe('Transactions', () => {
   test('on a phone, Back closes an open list instead of leaving the page', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Filters' }).click();
+    // Opening moves the field to the top (room above the keyboard); closing puts the page back.
+    const scrollY = () => page.evaluate(() => window.scrollY);
+    const before = await scrollY();
     await page.getByRole('button', { name: /^Category/ }).click();
     await expect(page.getByPlaceholder('Search…')).toBeVisible();
+    expect(await scrollY()).toBeGreaterThan(before);
     await page.goBack();
     await expect(page.getByPlaceholder('Search…')).toHaveCount(0);
     await expect(page).toHaveURL(/\/transactions$/);
+    await expect.poll(scrollY).toBe(before);
 
     // A pick leaves no extra step behind: Back goes to the page before.
     await page.getByRole('button', { name: /^Category/ }).click();
     await page.getByRole('button', { name: /Transport/ }).last().click();
     await expect(page).toHaveURL(/category=/);
+    await expect.poll(scrollY).toBe(before);
     await page.goBack();
     await expect(page).not.toHaveURL(/\/transactions/);
   });
