@@ -137,3 +137,72 @@ test('the Add page offers “Ask me first” too: today’s entry goes in, the n
   await expect(page.locator('li', { hasText: 'Groceries' }).getByRole('button', { name: 'Add', exact: true })).toBeVisible();
   expect(await added(page)).toEqual([['2026-12-15', -300000]]);
 });
+
+test('month after month: skip, it comes back, add, skip again; a month-end date keeps its day', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-31T09:00:00'));
+  await resetAndLoad(page, '/dashboard');
+  await waitForDB(page);
+  const [[cash]] = (await appSql(page, "SELECT id FROM accounts WHERE name = 'Cash'")) as string[][];
+  // Rent-like, on the 31st: Jan 31, then Feb 28 (no 31st), then Mar 31.
+  await appSql(
+    page,
+    `INSERT INTO recurring_rules (id, template_json, rrule, next_run_on, created_at) VALUES ('r', ?, ?, '2027-01-31', '2027-01-01')`,
+    [
+      JSON.stringify({ account_id: cash, category_id: null, amount_minor: 100000, kind: 'expense', note: 'Maid', ask: true }),
+      'DTSTART:20270131T000000Z\nFREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=-1',
+    ],
+  );
+  const row = page.locator('li', { hasText: 'Maid' });
+  const month = async (day: string) => {
+    await page.clock.setFixedTime(new Date(`${day}T09:00:00`));
+    await reloadAfterWrites(page, '/dashboard');
+    await waitForDB(page);
+  };
+
+  // January: skipped. Nothing added; gone from To do and from the forecast.
+  await month('2027-01-31');
+  await expect(row).toContainText('Due today');
+  await row.getByRole('button', { name: 'Skip' }).click();
+  await expect(row).toHaveCount(0);
+  expect(await added(page)).toEqual([]);
+  expect(await rule(page)).toEqual([['2027-02-28', '2027-01-31', null]]);
+  await page.goto('/cashflow');
+  await waitForDB(page);
+  // Only February's is ahead; the skipped one isn't counted as of today.
+  await expect(page.locator('main')).toContainText('MaidFeb 28, 2027');
+  await expect(page.locator('main')).not.toContainText('MaidJan 31, 2027');
+
+  // Nothing waits in between.
+  await month('2027-02-15');
+  await expect(row).toHaveCount(0);
+
+  // February (the 28th): it's back; added with that month's amount.
+  await month('2027-02-28');
+  await expect(row).toContainText('Due today');
+  await row.getByRole('button', { name: 'Add', exact: true }).click();
+  await row.getByLabel(/^Amount for/).fill('1250');
+  await row.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toHaveCount(0);
+  expect(await added(page)).toEqual([['2027-02-28', -125000]]);
+
+  // March (the 31st again): skipped; April's is next.
+  await month('2027-03-31');
+  await expect(row).toContainText('Due today');
+  await row.getByRole('button', { name: 'Skip' }).click();
+  await expect(row).toHaveCount(0);
+  expect(await added(page)).toEqual([['2027-02-28', -125000]]);
+  expect(await rule(page)).toEqual([['2027-04-30', '2027-03-31', null]]);
+
+  // Missed April and May: both wait, oldest first; skipping one shows the next.
+  await month('2027-05-31');
+  await expect(row).toContainText('Due Apr 30 · 1 more waiting');
+  await row.getByRole('button', { name: 'Skip' }).click();
+  await expect(row).toContainText('Due today');
+  await row.getByRole('button', { name: 'Add', exact: true }).click();
+  await row.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toHaveCount(0);
+  expect(await added(page)).toEqual([
+    ['2027-02-28', -125000],
+    ['2027-05-31', -100000],
+  ]);
+});
