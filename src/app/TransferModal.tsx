@@ -40,9 +40,11 @@ interface TransferModalProps {
   draft?: TransferDraft | null;
   /** Called after a new transfer is saved. */
   onCreated?: () => void;
+  /** Editing one out of a card: open with its instalment plan form showing (from Add). */
+  planFirst?: boolean;
 }
 
-export function TransferModal({ open, accounts, onClose, transferId, draft, onCreated }: TransferModalProps) {
+export function TransferModal({ open, accounts, onClose, transferId, draft, onCreated, planFirst }: TransferModalProps) {
   const db = useDB();
   const { defaultCurrency, fxRates, rateInfo } = useAppSettings();
   const convert = useConvert();
@@ -253,6 +255,7 @@ export function TransferModal({ open, accounts, onClose, transferId, draft, onCr
                 amount={savedFrom!.amount}
                 date={savedFrom!.date}
                 onPending={onPendingPlan}
+                startEditing={planFirst}
               />
             );
           })()}

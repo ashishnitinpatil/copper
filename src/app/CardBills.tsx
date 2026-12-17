@@ -14,10 +14,10 @@ import { formatMoney } from '@/lib/money';
 import { TransferModal, type TransferDraft } from './TransferModal';
 import { InstalmentPlanSection, PlanIncomplete, type PendingPlan } from './InstalmentPlanSection';
 
-export function useCardBills() {
+export function useCardBills(priority?: 'later') {
   return useQuery<CardBill[]>(
     useCallback((d) => getCardBills(d), []),
-    { deps: ['accounts', 'transactions', 'card_plans'], cacheKey: 'card-bills' },
+    { deps: ['accounts', 'transactions', 'card_plans'], cacheKey: 'card-bills', priority },
   );
 }
 
@@ -100,8 +100,10 @@ export interface Conversion {
   card: Account;
   /** The day the statement closed. */
   statementDate: string;
-  /** What the statement's bill asks for now (less any conversion of it already). */
+  /** What the statement's bill asks for now (less any conversion of it already); 0 with no bill. */
   billed: number;
+  /** What's owed on the card: banks convert from the outstanding balance, not just the bill. */
+  owed: number;
 }
 
 /** The plan that converts some or all of a statement to instalments: start it, see it, change it. */
@@ -113,14 +115,14 @@ export function ConvertModal({ conversion, onClose }: { conversion: Conversion |
   );
 }
 
-function ConvertForm({ card, statementDate, billed, onClose }: Conversion & { onClose: () => void }) {
+function ConvertForm({ card, statementDate, billed, owed, onClose }: Conversion & { onClose: () => void }) {
   const cardId = card.id;
   const existing = useQuery(
     useCallback((d) => getConversion(d, cardId, statementDate), [cardId, statementDate]),
     { deps: ['card_plans', 'accounts'] },
   );
   // The statement as it closed: a conversion of it is taken off its bill.
-  const amount = billed + (existing.data?.principal_minor ?? 0);
+  const statement = billed + (existing.data?.principal_minor ?? 0);
   const [pending, setPending] = useState<PendingPlan | null>(null);
   const [incomplete, setIncomplete] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -145,13 +147,20 @@ function ConvertForm({ card, statementDate, billed, onClose }: Conversion & { on
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-300">
-        {statementName(statementDate, card.statement_day!)} (closed {shortDate(statementDate)}):{' '}
-        <span className="font-medium tabular-nums text-slate-100">{formatMoney(amount, card.currency)}</span> to pay
+        {statementName(statementDate, card.statement_day!)} (closed {shortDate(statementDate)})
+        {statement > 0 && (
+          <>
+            : <span className="font-medium tabular-nums text-slate-100">{formatMoney(statement, card.currency)}</span> to pay
+          </>
+        )}
+        {' · '}
+        {formatMoney(owed, card.currency)} owed on the card
       </p>
       <InstalmentPlanSection
         card={card}
         transactionId=""
-        amount={amount}
+        amount={Math.max(statement, owed)}
+        suggested={statement > 0 ? statement : undefined}
         date={statementDate}
         convertedOn={statementDate}
         onPending={onPending}

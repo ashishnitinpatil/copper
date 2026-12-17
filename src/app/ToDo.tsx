@@ -18,7 +18,8 @@ const SHOWN = 4;
 export function useWaiting() {
   return useQuery<Waiting[]>(
     useCallback((d) => listWaiting(d), []),
-    { deps: ['recurring_rules', 'transactions'], cacheKey: 'waiting' },
+    // After what a page opens with: it shows below it, or beside it.
+    { deps: ['recurring_rules', 'transactions'], cacheKey: 'waiting', priority: 'later' },
   );
 }
 
@@ -122,7 +123,7 @@ export function WaitingRow({ item, accounts, categories }: { item: Waiting; acco
  */
 export function ToDoCard({ accounts }: { accounts: Account[] }) {
   const waiting = useWaiting().data ?? [];
-  const bills = (useCardBills().data ?? []).filter((b) => !b.paid);
+  const bills = (useCardBills('later').data ?? []).filter((b) => !b.paid);
   const categories = useCategoryList().data ?? [];
   const [all, setAll] = useState(false);
   const rows = [

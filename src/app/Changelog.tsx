@@ -14,6 +14,31 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
+    date: '17 December 2026',
+    groups: [
+      {
+        title: 'Dashboard',
+        items: [
+          'Your total balance is back at the top, with “At a glance” right under it, so the most important numbers show up first. “To do” comes next: beside your accounts on a wide screen, under “At a glance” on a phone.',
+        ],
+      },
+      {
+        title: 'Adding entries',
+        items: [
+          'You can now use “Ask me first” when adding an entry too. Set how often it repeats, then tick “Ask me first”. Today’s entry is added now; each later one waits in To do until you add or skip it.',
+          'When you take cash out of a card, or move money out of it, on the Add page, you can now choose “Pay in instalments” right there, like you already could for a purchase.',
+        ],
+      },
+      {
+        title: 'Credit cards',
+        items: [
+          'Every card now has “Pay bill”, even when the bill looks paid, for an extra payment or one you made by accident.',
+          '“Pay in instalments…” now shows on every card with money owed, not only cards with a bill due. You can spread any amount, up to the total you owe on the card.',
+        ],
+      },
+    ],
+  },
+  {
     date: '16 December 2026',
     groups: [
       {

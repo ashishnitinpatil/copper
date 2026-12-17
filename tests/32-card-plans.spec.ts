@@ -72,12 +72,15 @@ test.describe('Card instalment plans', () => {
     await dialog.getByRole('button', { name: 'Change plan' }).click();
     await expect(dialog.getByLabel('Amount converted')).toHaveValue('10000');
     await dialog.getByLabel('Amount converted').fill('14000');
-    await expect(dialog.getByText('That’s more than this statement’s total (₹13,000.00).')).toBeVisible();
+    // The most is what's owed on the card (the statement and the fee since), not just the bill.
+    await expect(dialog.getByText('That’s more than you owe on this card (₹13,100.00).')).toBeVisible();
     await dialog.getByLabel('Amount converted').fill('13000');
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialog).toBeHidden();
-    // All of it converted: nothing to pay on this statement.
-    await expect(card.getByRole('button', { name: 'Pay bill' })).toHaveCount(0);
+    // All of it converted: nothing to pay on this statement, though the card can still be paid,
+    // and the next conversion offer starts from what's owed.
+    await expect(card).not.toContainText('on the Jan 3 statement');
+    await expect(card.getByRole('button', { name: 'Pay bill' })).toBeVisible();
 
     // The next statement bills the first instalment and the fee.
     await page.clock.setFixedTime(new Date('2027-02-05T09:00:00'));
@@ -296,6 +299,24 @@ test.describe('Card instalment plans', () => {
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialog).toBeHidden();
     expect(await appSql(page, 'SELECT principal_minor, months FROM card_plans')).toEqual([[2_400_000, 12]]);
+  });
+
+  test('cash out of a card, added on the Add page, can go straight to its instalment plan too', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-12T09:00:00'));
+    await cardWithSpending(page);
+    await appSql(page, "UPDATE accounts SET is_main = (id = 'card')");
+    await reloadAfterWrites(page, '/add');
+    await waitForDB(page);
+    await page.getByRole('tab', { name: 'Transfer' }).click();
+    await page.keyboard.type('5000');
+    await page.getByRole('checkbox', { name: /Pay in instalments/ }).check();
+    await page.getByRole('button', { name: /^Transfer ₹/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit transfer' });
+    await expect(dialog.getByLabel('Amount converted')).toHaveValue('5000');
+    await dialog.getByLabel('Months').fill('10');
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(await appSql(page, 'SELECT principal_minor, months FROM card_plans')).toEqual([[500_000, 10]]);
   });
 
   test('a new plan puts its processing fee on the card straight away, dated with the purchase', async ({ page }) => {

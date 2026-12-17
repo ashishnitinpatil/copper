@@ -116,3 +116,24 @@ test('a rule kept with a minus sign shows one, and Add starts from the amount', 
   await waitForDB(page);
   await expect(page.locator('main')).toContainText('Water bill');
 });
+
+test('the Add page offers “Ask me first” too: today’s entry goes in, the next dates wait', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-15T09:00:00'));
+  await resetAndLoad(page, '/add');
+  await waitForDB(page);
+  await page.keyboard.type('3000');
+  await page.getByLabel('Repeat', { exact: true }).selectOption({ label: 'Repeats monthly' });
+  await page.getByRole('checkbox', { name: 'Ask me first' }).check();
+  await page.getByRole('button', { name: /Groceries/ }).click();
+  await expect.poll(() => added(page)).toEqual([['2026-12-15', -300000]]);
+  const [[tpl, next]] = (await appSql(page, 'SELECT template_json, next_run_on FROM recurring_rules')) as string[][];
+  expect(JSON.parse(tpl).ask).toBe(true);
+  expect(next).toBe('2027-01-15');
+
+  // A month on, it waits rather than adding itself.
+  await page.clock.setFixedTime(new Date('2027-01-16T09:00:00'));
+  await page.goto('/dashboard');
+  await waitForDB(page);
+  await expect(page.locator('li', { hasText: 'Groceries' }).getByRole('button', { name: 'Add', exact: true })).toBeVisible();
+  expect(await added(page)).toEqual([['2026-12-15', -300000]]);
+});

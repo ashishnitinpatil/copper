@@ -943,6 +943,7 @@ export function Transactions() {
         open={showTransfer || (editing?.kind === 'transfer' && !isLoanPayment(editing))}
         transferId={editing?.kind === 'transfer' && !isLoanPayment(editing) ? editing.id : null}
         accounts={accountsQuery.data ?? []}
+        planFirst={planFirst}
         onClose={() => {
           setShowTransfer(false);
           setEditing(null);

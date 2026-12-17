@@ -56,7 +56,7 @@ import {
   useCardPlanTotals,
   type Conversion,
 } from './CardBills';
-import type { CardBill } from '@/features/creditCards/statementEngine';
+import { lastStatementDate, type CardBill } from '@/features/creditCards/statementEngine';
 import { getSavedOrder, ORDER_OPTIONS, saveOrder, useSortedAccounts, type AccountOrder } from '@/components/accountOrder';
 
 // Offered on top of the default (the account type's own icon).
@@ -239,7 +239,17 @@ export function Accounts() {
                 onPay={() => setPayingLoan(acct.id)}
                 bill={bills.get(acct.id)}
                 onPayBill={() => setPayingCard(payDraft(acct, accounts, bills.get(acct.id)))}
-                onConvert={(bill) => setConverting({ card: acct, statementDate: bill.statementDate, billed: bill.amount })}
+                onConvert={() => {
+                  // The latest statement, whether or not Copper reckons it a bill to pay.
+                  const bill = bills.get(acct.id);
+                  setConverting({
+                    card: acct,
+                    statementDate: bill?.statementDate ?? lastStatementDate(acct.statement_day!),
+                    // A paid bill asks for nothing more.
+                    billed: bill && !bill.paid ? bill.amount : 0,
+                    owed: Math.max(0, -(balances.get(acct.id) ?? acct.opening_balance_minor)),
+                  });
+                }}
                 plans={planTotals.get(acct.id)}
                 onShowPlans={() => setPlansOf(acct)}
                 compact={phone}
@@ -282,7 +292,8 @@ export function Accounts() {
             setConverting({
               card,
               statementDate: plan.converted_on!,
-              billed: bill?.statementDate === plan.converted_on ? bill.amount : 0,
+              billed: bill?.statementDate === plan.converted_on && !bill.paid ? bill.amount : 0,
+              owed: Math.max(0, -(balances.get(card.id) ?? card.opening_balance_minor)),
             });
           }
         }}
@@ -319,8 +330,8 @@ interface AccountCardProps {
   /** A card's latest bill, when it owed money at its statement. */
   bill?: CardBill;
   onPayBill: () => void;
-  /** Convert some or all of the unpaid bill to instalments. */
-  onConvert: (bill: CardBill) => void;
+  /** Convert some or all of the latest statement to instalments. */
+  onConvert: () => void;
   /** Instalment plans on a card still billing. */
   plans?: { count: number; left: number };
   onShowPlans?: () => void;
@@ -490,15 +501,17 @@ function AccountCard({
             Record payment
           </Button>
         )}
-        {bill && !bill.paid && (
-          <>
-            <Button size="sm" variant="secondary" onClick={onPayBill}>
-              Pay bill
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => onConvert(bill)}>
-              Pay in instalments…
-            </Button>
-          </>
+        {/* Any card can be paid: a bill already paid can be paid again (by
+            mistake, or to free up the limit). Prefilled with the bill when there is one. */}
+        {account.type === 'credit_card' && (
+          <Button size="sm" variant="secondary" onClick={onPayBill}>
+            Pay bill
+          </Button>
+        )}
+        {account.type === 'credit_card' && account.statement_day && balanceMinor < 0 && (
+          <Button size="sm" variant="ghost" onClick={onConvert}>
+            Pay in instalments…
+          </Button>
         )}
         <Link
           to={`/transactions?account=${account.id}`}

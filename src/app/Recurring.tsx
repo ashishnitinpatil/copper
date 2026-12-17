@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, EmptyState } from '@/components/ui/Card';
 import { CategoryCoin } from '@/components/ui/CategoryCoin';
 import { Combobox } from '@/components/ui/Combobox';
+import { AskFirstField } from '@/components/AskFirstField';
 import { DateField, friendlyDate } from '@/components/ui/DateField';
 import { InfoHint } from '@/components/ui/InfoHint';
 import { Input, Select } from '@/components/ui/Input';
@@ -306,26 +307,7 @@ function RecurringFormModal({ open, existing, onClose, accounts, categories }: R
           </div>
         </div>
         <Input label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
-        <div className="flex items-start gap-2.5">
-          <input
-            id="recurring-ask"
-            type="checkbox"
-            checked={ask}
-            onChange={(e) => setAsk(e.target.checked)}
-            aria-describedby="recurring-ask-help"
-            className="mt-0.5 h-4 w-4 rounded border-slate-600 bg-slate-900 text-brand-500 focus:ring-brand-400"
-          />
-          <div className="text-sm">
-            <label htmlFor="recurring-ask" className="text-slate-200">
-              Ask me first
-            </label>
-            <p id="recurring-ask-help" className="text-xs text-slate-400">
-              For amounts that change, like a salary or a cook’s pay. On each date Copper asks you for the actual
-              amount, or lets you skip that one, instead of adding it by itself. Until you do, Cashflow still counts
-              it.
-            </p>
-          </div>
-        </div>
+        <AskFirstField checked={ask} onChange={setAsk} />
         <div className="flex items-center justify-between gap-2 pt-2">
           {existing ? (
             <Button variant="ghost" onClick={stop} className="text-danger">

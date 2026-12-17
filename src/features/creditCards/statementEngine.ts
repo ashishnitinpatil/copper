@@ -108,6 +108,11 @@ function planCycleShare(plans: CardPlanInfo[], start: string, end: string, today
   return share;
 }
 
+/** The day a card's latest statement closed, on or before `today`. */
+export function lastStatementDate(statementDay: number, today: string = toDateString()): string {
+  return dayBefore(getCycleDates(new Date(today + 'T00:00:00'), statementDay).cycleStart);
+}
+
 function getCycleDates(today: Date, statementDay: number): { cycleStart: string; cycleEnd: string } {
   const y = today.getFullYear();
   const m = today.getMonth();

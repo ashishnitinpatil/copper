@@ -113,6 +113,35 @@ test.describe('Card bills', () => {
     await expect(page.getByRole('button', { name: 'Pay bill' })).toBeVisible();
   });
 
+  test('a card can be paid, and its balance put on instalments, with no bill to pay', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-20T09:00:00'));
+    await resetAndLoad(page, '/dashboard');
+    // Owes money, but the last statement (3 Nov) is paid.
+    await appSql(
+      page,
+      `INSERT INTO accounts (id, name, type, currency, opening_balance_minor, statement_day, due_day, starts_on, created_at)
+       VALUES ('card', 'Regalia', 'credit_card', 'INR', 0, 3, 18, '2026-01-01', '2026-01-01')`,
+    );
+    const [[cash]] = (await appSql(page, "SELECT id FROM accounts WHERE name = 'Cash'")) as string[][];
+    await appSql(
+      page,
+      `INSERT INTO transactions (id, account_id, amount_minor, kind, occurred_on, created_at) VALUES
+         ('buy', 'card', -500000, 'expense', '2026-10-20', '2026-10-20'),
+         ('pay', 'card', 500000, 'transfer', '2026-11-10', '2026-11-10'),
+         ('pay-out', ?, -500000, 'transfer', '2026-11-10', '2026-11-10'),
+         ('buy2', 'card', -200000, 'expense', '2026-11-15', '2026-11-15')`,
+      [cash],
+    );
+    await reloadAfterWrites(page, '/accounts');
+    await waitForDB(page);
+    const card = page.locator('main div.rounded-xl', { hasText: 'Regalia' }).last();
+    await expect(card.getByRole('button', { name: 'Pay bill' })).toBeVisible();
+    await card.getByRole('button', { name: 'Pay in instalments…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Pay in instalments · Regalia' });
+    await expect(dialog).toContainText('₹2,000.00 owed on the card');
+    await expect(dialog).not.toContainText('to pay');
+  });
+
   test('public pages offer a way back into the app for someone who uses it', async ({ page }) => {
     await page.goto('/privacy');
     await expect(page.getByRole('link', { name: 'Open Copper →' })).toHaveCount(0);

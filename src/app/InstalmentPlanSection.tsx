@@ -64,9 +64,11 @@ interface Props {
   startEditing?: boolean;
   /**
    * Part of a statement converted, not an entry (transactionId ''): `date` is
-   * the day that statement closed, `amount` what it asked for.
+   * the day that statement closed, `amount` the most that can be converted.
    */
   convertedOn?: string;
+  /** What a new plan's amount starts at, when not `amount` (a conversion: the statement's bill). */
+  suggested?: number;
 }
 
 const shortDate = (s: string) =>
@@ -121,7 +123,7 @@ export function usePlanDeleteWarning(entryId: string | undefined) {
  * a loan on the card), and later see how far along it is, change it, or settle
  * the rest early.
  */
-export function InstalmentPlanSection({ card, transactionId, amount, date, onPending, startEditing, convertedOn }: Props) {
+export function InstalmentPlanSection({ card, transactionId, amount, date, onPending, startEditing, convertedOn, suggested }: Props) {
   const cardId = card.id;
   const planQ = useQuery(
     useCallback(
@@ -168,6 +170,7 @@ export function InstalmentPlanSection({ card, transactionId, amount, date, onPen
           date={date}
           plan={plan}
           convertedOn={convertedOn}
+          suggested={suggested}
           onPending={onPending}
           onDone={() => setMode('idle')}
         />
@@ -232,6 +235,7 @@ function PlanForm({
   onPending,
   onDone,
   convertedOn,
+  suggested,
 }: Props & { plan: CardPlanInfo | null; onDone: () => void }) {
   const db = useDB();
   const currency = card.currency;
@@ -245,7 +249,7 @@ function PlanForm({
   }, [date, statementDay, convertedOn]);
 
   const [principalInput, setPrincipalInput] = useState(
-    String(fromMinor(plan?.principal_minor ?? amount, currency)),
+    String(fromMinor(plan?.principal_minor ?? suggested ?? amount, currency)),
   );
   const [monthsInput, setMonthsInput] = useState(String(plan?.months ?? 12));
   const [rateUnit, setRateUnit] = useState<'month' | 'year'>('month');
@@ -440,7 +444,7 @@ function PlanForm({
       )}
       {principal != null && principal > amount && (
         <p className="text-xs text-danger">
-          {convertedOn ? 'That’s more than this statement’s total' : 'More than the entry itself'} ({money(amount)}).
+          {convertedOn ? 'That’s more than you owe on this card' : 'More than the entry itself'} ({money(amount)}).
         </p>
       )}
       {pastCharges && (

@@ -19,7 +19,8 @@ import { fuzzyScore } from '@/lib/fuzzy';
 import { evaluate, hasOperator, isOperator } from '@/lib/calc';
 import { NoteSuggestions, usePastNotes } from '@/components/NoteSuggestions';
 import { Modal } from '@/components/ui/Modal';
-import { archiveRecurringRule, createRecurringRule, occurrenceId } from '@/db/queries/recurring';
+import { archiveRecurringRule, createRecurringRule, occurrenceId, settleWaiting } from '@/db/queries/recurring';
+import { AskFirstField } from '@/components/AskFirstField';
 import { listTags, setTransactionTags } from '@/db/queries/tags';
 import { TagPicker } from '@/components/ui/TagPicker';
 import type { Account, Category, CategoryKind, Tag } from '@/db/types';
@@ -93,6 +94,7 @@ export function QuickEntry() {
   // Spending on a card the bank turns into monthly instalments: after saving,
   // the entry opens with its plan form.
   const [instalments, setInstalments] = useState(false);
+  const [askFirst, setAskFirst] = useState(false);
   // Selected tags persist across saves — tagging many entries on the same trip
   // shouldn't mean re-picking the tag every time.
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
@@ -184,7 +186,9 @@ export function QuickEntry() {
   }, [accounts, accountId, toId]);
 
   const account = accounts.find((a) => a.id === accountId) ?? null;
-  const offerInstalments = mode === 'expense' && account?.type === 'credit_card' && !repeat;
+  // Like the edit dialogs: a card purchase, or money out of a card (cash, a loan on the card).
+  const offerInstalments =
+    (mode === 'expense' && !repeat) || mode === 'transfer' ? account?.type === 'credit_card' : false;
   const toAccount = accounts.find((a) => a.id === toId) ?? null;
   const currency = account?.currency ?? defaultCurrency;
   const meta = getCurrency(currency);
@@ -363,6 +367,10 @@ export function QuickEntry() {
         note: note.trim() || null,
       });
       // Deleting either leg removes both, so Undo works on the from leg.
+      if (offerInstalments && instalments) {
+        navigate(`/transactions?entry=${encodeURIComponent(fromLegId)}&plan=1`);
+        return;
+      }
       showSaved(
         { label: `${formatMoney(minor!, currency)} to ${toAccount.name}`, txId: fromLegId, ruleId: null },
         'transfer',
@@ -388,11 +396,14 @@ export function QuickEntry() {
             amount_minor: minor!,
             kind: mode,
             note: note.trim() || null,
+            ...(askFirst ? { ask: true } : {}),
           },
           rrule: ruleStarting(occurredOn, repeat),
           next_run_on: occurredOn,
         });
         const due = occurredOn <= toDateString();
+        // Asks first from the next date on: this one's amount was just typed.
+        if (askFirst && due) await settleWaiting(db, ruleId, occurredOn, { amountMinor: minor! });
         const txId = due ? occurrenceId(ruleId, occurredOn) : null;
         if (txId && selectedTags.size > 0) await setTransactionTags(db, txId, [...selectedTags]);
         const freq = FREQUENCY_OPTIONS.find((f) => f.rrule === repeat)?.label.toLowerCase() ?? 'repeating';
@@ -769,7 +780,9 @@ export function QuickEntry() {
               </label>
             )}
           </div>
-          {offerInstalments && (
+          {repeat && mode !== 'transfer' && <AskFirstField checked={askFirst} onChange={setAskFirst} compact />}
+          {/* A transfer in another currency finishes in the transfer dialog, which offers it there. */}
+          {offerInstalments && !crossCurrency && (
             <label className="flex items-center gap-2 text-sm text-slate-300">
               <input
                 type="checkbox"

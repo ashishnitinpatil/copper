@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { Wallet, TrendingUp, TrendingDown, AlertTriangle, ArrowRight, X, Check } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
@@ -9,7 +9,6 @@ import { useQuery } from '@/db/useQuery';
 import {
   listAccounts,
   getAccountBalances,
-  getTotalsByCurrency,
   type AccountBalance,
   type CurrencyTotal,
 } from '@/db/queries/accounts';
@@ -143,7 +142,20 @@ function GettingStarted({ steps, onDismiss }: { steps: GettingStartedStep[]; onD
   );
 }
 
+// Tailwind's `xl`: where the Dashboard has two columns.
+const WIDE = '(min-width: 1280px)';
+const useWide = () =>
+  useSyncExternalStore(
+    (onChange) => {
+      const q = matchMedia(WIDE);
+      q.addEventListener('change', onChange);
+      return () => q.removeEventListener('change', onChange);
+    },
+    () => matchMedia(WIDE).matches,
+  );
+
 export function Dashboard() {
+  const wide = useWide();
   const now = useMemo(() => new Date(), []);
   const monthFrom = toDateString(startOfMonth(now));
   const { defaultCurrency, fxRates } = useAppSettings();
@@ -157,10 +169,21 @@ export function Dashboard() {
     useCallback((d) => getAccountBalances(d), []),
     { deps: ['accounts', 'transactions'], cacheKey: 'account-balances' },
   );
-  const totalsState = useQuery<CurrencyTotal[]>(
-    useCallback((d) => getTotalsByCurrency(d), []),
-    { deps: ['accounts', 'transactions'], cacheKey: 'dashboard:totals' },
-  );
+  // The total is the account cards added up (each counted the same way), so
+  // it comes with them rather than as another pass over every entry.
+  const totals = useMemo<CurrencyTotal[] | null>(() => {
+    if (!accountsState.data || !balancesState.data) return null;
+    const balance = new Map(balancesState.data.map((b) => [b.account_id, b.balance_minor]));
+    const byCurrency = new Map<string, CurrencyTotal>();
+    for (const a of accountsState.data) {
+      if (!a.include_in_total) continue;
+      const t = byCurrency.get(a.currency) ?? { currency: a.currency, balance_minor: 0, account_count: 0 };
+      t.balance_minor += balance.get(a.id) ?? a.opening_balance_minor;
+      t.account_count += 1;
+      byCurrency.set(a.currency, t);
+    }
+    return [...byCurrency.values()].sort((x, y) => y.balance_minor - x.balance_minor);
+  }, [accountsState.data, balancesState.data]);
   const recentState = useQuery<TransactionWithMeta[]>(
     // Up to today: scheduled future entries (e.g. loan EMIs) aren't "recent".
     useCallback((d) => listTransactions(d, { limit: RECENT_SHOWN, dateTo: toDateString() }), []),
@@ -237,23 +260,19 @@ export function Dashboard() {
         <LocalOnlyWarning />
       )}
       {!firstPull && <NameDevicePrompt />}
-      {/* What needs doing comes first on a phone; on a wide screen it sits beside
-          the balance, which takes the row when there's nothing to do. */}
-      <div className="grid items-start gap-6 xl:grid-cols-2 xl:[&>*:only-child]:col-span-2">
-        <ToDoCard accounts={accounts} />
-        <div className="xl:order-first">
-          <TotalBalanceCard totals={totalsState.data} />
-        </div>
-      </div>
-
-      {/* Two columns on a wide screen: how the month is going on the left; the
-          accounts and latest entries to check on the right. One on a phone. */}
+      {/* Two columns on a wide screen: the balance and how the month is going on
+          the left; what needs doing, the accounts and latest entries on the right.
+          One on a phone, To do after the glance. Its card hides when there's
+          nothing to do, so it loads last and comes in below what's shown first. */}
       <div className="grid items-start gap-6 xl:grid-cols-2">
         <div className="min-w-0 space-y-6">
+          <TotalBalanceCard totals={totals} />
           <Glance />
+          {!wide && <ToDoCard accounts={accounts} />}
           <BudgetsCard budgets={budgets} />
         </div>
         <div className="min-w-0 space-y-6">
+        {wide && <ToDoCard accounts={accounts} />}
         {/* The first few accounts, in the order picked on the Accounts page
             (most used by default), so the ones in daily use are right here. */}
         {accounts.length > 0 && (
