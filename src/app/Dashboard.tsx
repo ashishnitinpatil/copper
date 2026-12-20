@@ -163,12 +163,17 @@ export function Dashboard() {
 
   const accountsState = useQuery<Account[]>(
     useCallback((d) => listAccounts(d), []),
-    { deps: ['accounts'], cacheKey: 'accounts' },
+    { deps: ['accounts'], cacheKey: 'accounts', keep: true },
   );
+  // Kept between visits: the balance shows the moment the app opens, from what
+  // it was last time, and pulses until it's been counted again (seconds on a
+  // big book on a phone).
   const balancesState = useQuery<AccountBalance[]>(
     useCallback((d) => getAccountBalances(d), []),
-    { deps: ['accounts', 'transactions'], cacheKey: 'account-balances' },
+    { deps: ['accounts', 'transactions'], cacheKey: 'account-balances', keep: true },
   );
+  const stale = !!(accountsState.stale || balancesState.stale);
+  const updating = stale ? 'motion-safe:animate-pulse' : '';
   // The total is the account cards added up (each counted the same way), so
   // it comes with them rather than as another pass over every entry.
   const totals = useMemo<CurrencyTotal[] | null>(() => {
@@ -266,7 +271,7 @@ export function Dashboard() {
           nothing to do, so it loads last and comes in below what's shown first. */}
       <div className="grid items-start gap-6 xl:grid-cols-2">
         <div className="min-w-0 space-y-6">
-          <TotalBalanceCard totals={totals} />
+          <TotalBalanceCard totals={totals} stale={stale} />
           <Glance />
           {!wide && <ToDoCard accounts={accounts} />}
           <BudgetsCard budgets={budgets} />
@@ -315,7 +320,7 @@ export function Dashboard() {
                     <Money
                       minor={balance}
                       currency={a.currency}
-                      className={`shrink-0 font-display text-base font-semibold tabular-nums ${
+                      className={`shrink-0 font-display text-base font-semibold tabular-nums ${updating} ${
                         balance < 0 ? 'text-clay-400' : 'text-slate-100'
                       }`}
                     />
@@ -471,7 +476,7 @@ function LoadingRows() {
   );
 }
 
-function TotalBalanceCard({ totals }: { totals: CurrencyTotal[] | null }) {
+function TotalBalanceCard({ totals, stale }: { totals: CurrencyTotal[] | null; stale: boolean }) {
   if (totals === null) {
     return (
       <Card>
@@ -512,6 +517,7 @@ function TotalBalanceCard({ totals }: { totals: CurrencyTotal[] | null }) {
           Balances count transactions up to today only. Future-dated entries —
           scheduled EMIs and the like — aren’t included until their date arrives.
         </InfoHint>
+        {stale && <span className="sr-only">Updating…</span>}
         {single && <span className="ml-auto">{accountsText(totals[0])}</span>}
       </div>
       <div className={`mt-3 grid gap-4 ${totals.length > 1 ? 'sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-1' : ''}`}>
@@ -531,7 +537,9 @@ function TotalBalanceCard({ totals }: { totals: CurrencyTotal[] | null }) {
                 <Money
                   minor={t.balance_minor}
                   currency={t.currency}
-                  className="whitespace-nowrap font-display text-3xl font-semibold tabular-nums sm:text-4xl"
+                  className={`whitespace-nowrap font-display text-3xl font-semibold tabular-nums sm:text-4xl ${
+                    stale ? 'motion-safe:animate-pulse' : ''
+                  }`}
                 />
               </div>
               {!single && <div className="mt-1 text-xs text-slate-500">{accountsText(t)}</div>}

@@ -1,3 +1,4 @@
+import { clearKept } from '@/db/kept';
 import type { DB } from '@/db/wasm';
 import { uuid } from '@/db/uuid';
 import { SETTINGS_KEYS } from '@/db/queries/settings';
@@ -258,6 +259,9 @@ export async function restoreBackup(
       [SETTINGS_KEYS.ONBOARDED],
     );
   });
+
+  // Balances kept for a quick start came from the book just replaced.
+  clearKept();
 
   const inserts = stmts.filter((s) => s.sql.startsWith('INSERT'));
   const tables = new Set(inserts.map((s) => s.sql.match(/INTO (\w+)/)![1]));

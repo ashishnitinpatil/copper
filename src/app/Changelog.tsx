@@ -17,6 +17,12 @@ const RELEASES: Release[] = [
     date: '20 December 2026',
     groups: [
       {
+        title: 'Dashboard',
+        items: [
+          'Your balance now appears the instant Copper opens. It shows your last known figures, which pulse gently until the latest ones load a moment later.',
+        ],
+      },
+      {
         title: 'Accounts',
         items: [
           'Each group on the Accounts page now shows what its accounts add up to, for example all your cards together. Tap “Cards” or “Bank” to see just that total.',

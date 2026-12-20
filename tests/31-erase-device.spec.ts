@@ -30,6 +30,8 @@ async function syncedDevice(page: Page) {
 
 test('erase offers to stay signed in or to sign out for a fresh start', async ({ page }) => {
   const dialog = await syncedDevice(page);
+  // Balances kept for a quick start go with the data.
+  await page.evaluate(() => localStorage.setItem('copper-kept:x:account-balances', '[]'));
   await expect(dialog.getByRole('button', { name: /Erase and reload my book/ })).toContainText('You stay signed in as me@example.com');
   await expect(dialog.getByRole('button', { name: /Sign out and erase/ })).toContainText('Starts completely fresh');
 
@@ -38,6 +40,7 @@ test('erase offers to stay signed in or to sign out for a fresh start', async ({
   expect(await page.evaluate(() => localStorage.getItem('expense-tracker.auth.identities') ?? '')).not.toContain('me@');
   // Nothing left here to go back to: the landing page shows again.
   expect(await page.evaluate(() => localStorage.getItem('copper-returning'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('copper-kept:x:account-balances'))).toBeNull();
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'I have a backup' })).toBeVisible();
 });

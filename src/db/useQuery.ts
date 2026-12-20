@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useDB } from './DBProvider';
 import type { DB } from './wasm';
 import { toDateString } from '@/lib/dates';
+import { readKept, writeKept } from './kept';
 
 type Loader<T> = (db: DB) => Promise<T>;
 
@@ -27,10 +28,26 @@ interface QueryOptions {
    * the list): it runs after the page's main queries.
    */
   priority?: 'first' | 'later';
+  /**
+   * Also keep the result on this device between visits (with `cacheKey`), so
+   * the next open shows it at once, marked `stale`, until the real one is read.
+   * Only this hook starts from it; other users of the key wait for a real read.
+   * Small array results only: it's written to localStorage when it changes.
+   */
+  keep?: boolean;
 }
 
 // Kept in memory only, with the state of the book they were read from.
 const lastResults = new Map<string, { data: unknown; version: string }>();
+
+// Results kept between visits (QueryOptions.keep): what was last written for
+// each key, so a result read once and shown many times is written once.
+const keptSaved = new Map<string, unknown>();
+function saveKept(key: string, data: unknown) {
+  if (keptSaved.get(key) === data) return;
+  keptSaved.set(key, data);
+  writeKept(key, data);
+}
 // Filters and searches each get a key; the oldest go once there are this many.
 const KEEP_RESULTS = 60;
 function remember(key: string, data: unknown, version: string) {
@@ -130,6 +147,8 @@ interface QueryState<T> {
   data: T | null;
   loading: boolean;
   error: Error | null;
+  /** `data` is what an earlier visit read (see QueryOptions.keep), not read yet this time. */
+  stale?: boolean;
 }
 
 /**
@@ -140,12 +159,15 @@ interface QueryState<T> {
  */
 export function useQuery<T>(loader: Loader<T>, options: QueryOptions = {}): QueryState<T> {
   const db = useDB();
-  const { cacheKey, priority } = options;
-  const [state, setState] = useState<QueryState<T>>(() => ({
-    data: cacheKey && lastResults.has(cacheKey) ? (lastResults.get(cacheKey)!.data as T) : null,
-    loading: true,
-    error: null,
-  }));
+  const { cacheKey, priority, keep } = options;
+  const [state, setState] = useState<QueryState<T>>(() => {
+    if (cacheKey && lastResults.has(cacheKey)) {
+      return { data: lastResults.get(cacheKey)!.data as T, loading: true, error: null };
+    }
+    // Nothing read yet this visit: start from what the last one read.
+    const kept = keep && cacheKey ? (readKept(cacheKey) as T | null) : null;
+    return { data: kept, loading: true, error: null, stale: kept !== null };
+  });
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
 
@@ -157,7 +179,7 @@ export function useQuery<T>(loader: Loader<T>, options: QueryOptions = {}): Quer
     // New filters with a remembered result: show it while it refreshes.
     if (cacheKey && lastResults.has(cacheKey)) {
       const cached = lastResults.get(cacheKey)!.data as T;
-      setState((s) => (s.data === cached ? s : { ...s, data: cached }));
+      setState((s) => (s.data === cached ? s : { ...s, data: cached, stale: false }));
       shown = true;
     }
 
@@ -179,6 +201,8 @@ export function useQuery<T>(loader: Loader<T>, options: QueryOptions = {}): Quer
             const version = cacheKey ? await bookVersion(db) : '';
             const cached = cacheKey ? lastResults.get(cacheKey) : undefined;
             if (cached && cached.version === version && options.deps?.length) {
+              // Read already (another page, or warmed up ahead): kept from here too.
+              if (keep && cacheKey) saveKept(cacheKey, cached.data);
               // Nothing has changed since it was read: it's still the answer.
               if (!cancelled) setState({ data: cached.data as T, loading: false, error: null });
               return;
@@ -186,6 +210,7 @@ export function useQuery<T>(loader: Loader<T>, options: QueryOptions = {}): Quer
             const data = await loaderRef.current(db);
             if (cancelled) return;
             if (cacheKey) remember(cacheKey, data, version);
+            if (keep && cacheKey) saveKept(cacheKey, data);
             shown = true;
             setState({ data, loading: false, error: null });
           } catch (err) {
@@ -233,7 +258,7 @@ export function useQuery<T>(loader: Loader<T>, options: QueryOptions = {}): Quer
     // changes like Reports' month filter trigger a refetch. Callers must wrap
     // closures in useCallback (see hook doc) or this loops.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, depsKey, loader, cacheKey, priority]);
+  }, [db, depsKey, loader, cacheKey, priority, keep]);
 
   return state;
 }

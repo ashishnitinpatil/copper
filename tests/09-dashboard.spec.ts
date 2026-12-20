@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { appSql, reloadAfterWrites, resetAndLoad, waitForDB } from './helpers';
 
 test.describe('Dashboard', () => {
@@ -154,4 +154,73 @@ test.describe('Dashboard, kept short', () => {
     await expect(recent.locator('div.py-2\\.5:visible')).toHaveCount(8);
     await expect(glance.getByRole('button', { name: /Shopping/ })).toBeVisible();
   });
+});
+
+// The kept copy's storage key carries an id of the tables' layout; find it by name.
+const keptKey = (page: Page, name: string) =>
+  page.evaluate((n) => Object.keys(localStorage).find((k) => k.startsWith('copper-kept:') && k.endsWith(`:${n}`)) ?? null, name);
+const bigBalance = (page: Page) => page.locator('main .font-display.text-3xl.whitespace-nowrap').first();
+
+test('the balance shows at once from the last visit, pulsing, until it is counted again', async ({ page }) => {
+  await resetAndLoad(page, '/dashboard');
+  await waitForDB(page);
+  await appSql(page, "UPDATE accounts SET opening_balance_minor = 123400 WHERE name = 'Cash'");
+  await reloadAfterWrites(page, '/dashboard');
+  await waitForDB(page);
+  await expect(bigBalance(page)).toHaveText('₹1,234.00');
+  // Kept on the device for next time.
+  await expect.poll(() => keptKey(page, 'account-balances')).not.toBeNull();
+  const key = (await keptKey(page, 'account-balances'))!;
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toContain('123400');
+
+  // Pretend last visit saw a different balance, and watch what the next open paints.
+  await page.evaluate((k) => localStorage.setItem(k, localStorage.getItem(k)!.replace('123400', '999900')), key);
+  await page.addInitScript(() => {
+    const seen: { text: string; pulsing: boolean }[] = [];
+    (window as unknown as { __seen: typeof seen }).__seen = seen;
+    new MutationObserver(() => {
+      const el = document.querySelector('main .font-display.text-3xl.whitespace-nowrap');
+      if (!el) return;
+      const last = seen[seen.length - 1];
+      const now = { text: el.textContent ?? '', pulsing: el.className.includes('animate-pulse') };
+      if (!last || last.text !== now.text || last.pulsing !== now.pulsing) seen.push(now);
+    }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
+  await page.reload();
+  await waitForDB(page);
+  await expect(bigBalance(page)).toHaveText('₹1,234.00');
+  await expect(bigBalance(page)).not.toHaveClass(/animate-pulse/);
+  const seen = await page.evaluate(() => (window as unknown as { __seen: unknown[] }).__seen);
+  expect(seen[0]).toEqual({ text: '₹9,999.00', pulsing: true });
+  expect(seen[seen.length - 1]).toEqual({ text: '₹1,234.00', pulsing: false });
+});
+
+test('a damaged or out-of-date kept copy is ignored', async ({ page }) => {
+  await resetAndLoad(page, '/dashboard');
+  await waitForDB(page);
+  await expect.poll(() => keptKey(page, 'accounts')).not.toBeNull();
+  const key = (await keptKey(page, 'accounts'))!;
+  // Damaged: not a list.
+  await page.evaluate((k) => localStorage.setItem(k, '{"oops":1}'), key);
+  // From an older version of Copper, whose tables were laid out differently.
+  await page.evaluate(() => localStorage.setItem('copper-kept:old:account-balances', '[{"nope":true}]'));
+  await page.reload();
+  await waitForDB(page);
+  await expect(bigBalance(page)).toHaveText('₹0.00');
+  await expect(page.locator('main').getByText('Cash', { exact: true }).first()).toBeVisible();
+  // ...and the out-of-date one is cleared away.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('copper-kept:old:account-balances'))).toBeNull();
+});
+
+test('balances read ahead by another page are kept for next time too', async ({ page }) => {
+  // The Add page reads accounts and balances ahead; the Dashboard then reuses them.
+  await resetAndLoad(page, '/add');
+  await waitForDB(page);
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('copper-kept:')) localStorage.removeItem(k);
+  });
+  await page.getByRole('link', { name: 'Dashboard' }).first().click();
+  await expect(bigBalance(page)).toHaveText('₹0.00');
+  await expect.poll(() => keptKey(page, 'account-balances')).not.toBeNull();
+  await expect.poll(() => keptKey(page, 'accounts')).not.toBeNull();
 });

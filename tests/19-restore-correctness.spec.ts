@@ -202,10 +202,13 @@ test.describe('Restore — controlled correctness', () => {
     // Restore it (wipes + re-inserts with fresh ids, then reloads the page).
     await page.locator('input[type="file"][accept*="json"]').setInputFiles(backupPath);
     await expect(page.getByRole('heading', { name: 'Restore from backup' })).toBeVisible();
+    // A balance kept for a quick start belongs to the book being replaced.
+    await page.evaluate(() => localStorage.setItem('copper-kept:x:account-balances', '[]'));
     await page.getByRole('button', { name: 'Replace my data' }).click();
     // Wait out the restore + closeDB/openDB durability barrier + reload.
     await page.waitForTimeout(3000);
     await waitForDB(page);
+    expect(await page.evaluate(() => localStorage.getItem('copper-kept:x:account-balances'))).toBeNull();
 
     // Every number is identical to before the round-trip — and still matches the
     // hand-computed expectation, so nothing silently drifted in a matching way.

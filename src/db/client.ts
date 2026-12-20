@@ -8,6 +8,7 @@ import { materializeCardPlans } from './queries/cardPlans';
 import { ensureLocalDevice } from './changeLog';
 import { applyPendingJoin, hasPendingJoin } from '@/sync/joinFresh';
 import { SYNC_KEYS } from '@/sync/syncKeys';
+import { clearKept } from './kept';
 import { getSetting } from './queries/settings';
 
 const DB_FILE = 'household.db';
@@ -32,6 +33,8 @@ let openPromise: Promise<DB> | null = null;
  */
 export function requestLocalReset(): void {
   sessionStorage.setItem(RESET_FLAG, '1');
+  // Balances and the like kept for a quick start (useQuery's keep) go with the data.
+  clearKept();
   // With no book left here, the landing page shows again (see Legal's returning()).
   localStorage.removeItem('copper-returning');
   window.location.reload();
