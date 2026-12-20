@@ -14,6 +14,17 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
+    date: '20 December 2026',
+    groups: [
+      {
+        title: 'Accounts',
+        items: [
+          'Each group on the Accounts page now shows what its accounts add up to, for example all your cards together. Tap “Cards” or “Bank” to see just that total.',
+        ],
+      },
+    ],
+  },
+  {
     date: '17 December 2026',
     groups: [
       {

@@ -19,7 +19,7 @@ test.describe('Accounts CRUD', () => {
     await page.getByRole('button', { name: 'Create' }).click();
 
     await expect(page.getByText('HDFC Savings')).toBeVisible();
-    await expect(page.getByText('₹50,000.00')).toBeVisible();
+    await expect(page.locator('main .grid').getByText('₹50,000.00')).toBeVisible();
   });
 
   test('create a credit card account with statement/due day', async ({ page }) => {
@@ -84,7 +84,13 @@ test.describe('Accounts CRUD', () => {
       await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
     }
-    await expect(page.locator('main h2')).toHaveText(['Bank accounts · 1', 'Cash & wallets · 2', 'Credit cards · 1', 'Loans · 1']);
+    // Each heading has what its accounts add up to.
+    await expect(page.locator('main h2')).toHaveText([
+      'Bank accounts · 1₹0.00',
+      'Cash & wallets · 2₹0.00',
+      'Credit cards · 1₹0.00',
+      'Loans · 1₹0.00',
+    ]);
     await expect(page.locator('section', { has: page.getByRole('heading', { name: /Credit cards/ }) }).getByText('Amex')).toBeVisible();
   });
 
@@ -116,7 +122,11 @@ test.describe('Accounts CRUD', () => {
     const types = page.getByRole('group', { name: 'Type' });
     await types.getByRole('button', { name: 'Loans' }).click();
     await expect(names).toHaveText(['Home loan']);
+    // One kind picked: its heading shows, with the total (not-counted accounts too: they're listed).
+    await expect(page.locator('main h2')).toHaveText(['Loans · 1−₹500,000.00']);
     await expect(page.getByRole('heading', { name: /Cash & wallets/ })).toHaveCount(0);
+    await types.getByRole('button', { name: 'Cash' }).click();
+    await expect(page.locator('main h2')).toHaveText(['Cash & wallets · 2₹100.00']);
     await types.getByRole('button', { name: 'All' }).click();
     await expect(page.getByRole('heading', { name: /Cash & wallets/ })).toBeVisible();
 

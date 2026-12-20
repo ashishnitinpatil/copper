@@ -93,6 +93,12 @@ const usePhone = () =>
     () => matchMedia(PHONE).matches,
   );
 
+function groupTotals(accounts: Account[], balances: Map<string, number>) {
+  const sums = new Map<string, number>();
+  for (const a of accounts) sums.set(a.currency, (sums.get(a.currency) ?? 0) + (balances.get(a.id) ?? a.opening_balance_minor));
+  return [...sums].map(([currency, minor]) => ({ currency, minor }));
+}
+
 const chipClass = (on: boolean) =>
   `shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ${
     on ? 'bg-brand-500 text-slate-950' : 'bg-slate-800/70 text-slate-400 hover:text-slate-200'
@@ -221,9 +227,23 @@ export function Accounts() {
 
       {groups.map((g) => (
         <section key={g.label} className="space-y-2">
-          {groups.length > 1 && (
-            <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
-              {g.label} <span className="font-normal">· {g.accounts.length}</span>
+          {(groups.length > 1 || kindShown !== 'all') && (
+            <h2 className="flex items-baseline gap-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <span>
+                {g.label} <span className="font-normal">· {g.accounts.length}</span>
+              </span>
+              {/* What the accounts listed add up to, a sum per currency. */}
+              <span className="ml-auto flex flex-wrap justify-end gap-x-3 text-sm normal-case tracking-normal">
+                {groupTotals(g.accounts, balances).map((t) => (
+                  <Money
+                    key={t.currency}
+                    minor={t.minor}
+                    currency={t.currency}
+                    withSymbol
+                    className={`tabular-nums ${t.minor < 0 ? 'text-clay-400' : 'text-slate-200'}`}
+                  />
+                ))}
+              </span>
             </h2>
           )}
           <div className="grid gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
