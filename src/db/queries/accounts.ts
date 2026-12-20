@@ -122,6 +122,13 @@ export async function updateAccount(db: DB, id: string, input: AccountInput): Pr
   await logUpdate(db, 'account', id, before);
 }
 
+/** A card's statement as the bank billed it (see Account.bank_bill); '' clears it. */
+export async function setBankBill(db: DB, id: string, value: string): Promise<void> {
+  const before = await snapshotEntity(db, 'account', id);
+  await db.exec('UPDATE accounts SET bank_bill = ? WHERE id = ?', [value, id]);
+  await logUpdate(db, 'account', id, before);
+}
+
 export async function archiveAccount(db: DB, id: string): Promise<void> {
   const before = await snapshotEntity(db, 'account', id);
   await db.exec('UPDATE accounts SET archived_at = ? WHERE id = ?', [nowIso(), id]);

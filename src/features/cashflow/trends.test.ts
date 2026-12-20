@@ -37,6 +37,7 @@ function acct(over: Partial<Account>): Account {
     starts_on: '',
     archived_at: null,
     created_at: '2023-01-01T00:00:00Z',
+    bank_bill: '',
     ...over,
   };
 }

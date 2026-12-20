@@ -54,7 +54,7 @@ interface SyncContextValue {
   // Non-null only while a sync is applying the shared book's changes. Drives the
   // "N of M" progress banner during a large first pull.
   progress: SyncProgress | null;
-  // True once a running sync has something to bring in or send: past the quick
+  // True once a running sync has something to bring in: past the quick
   // "anything new?" check. Only then does the app show that it's syncing.
   moving: boolean;
   error: string | null;
@@ -258,7 +258,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       const onProgress = (p: SyncProgress) => {
         log.step(p.stage);
         setProgress(p);
-        setMoving(true);
+        // Sending this device's own changes up isn't shown on its own: they're
+        // already saved here, and a chip after every entry reads as churn.
+        if (p.stage !== 'upload') setMoving(true);
       };
       lastStartedAt.current = Date.now();
       let done!: () => void;

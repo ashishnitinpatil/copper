@@ -36,8 +36,9 @@ test.describe('Card bills', () => {
     const reminder = page.locator('div', { has: page.getByRole('heading', { name: 'To do', exact: true }) }).last();
     await expect(reminder).toContainText('Regalia');
     await expect(reminder).toContainText('Due in 6 days');
-    // What the statement asked for: owed when it closed (the refund came after).
-    await expect(reminder).toContainText(/2,500\.00 on the .+ statement · no payment yet/);
+    // What the statement asked for: owed when it closed. The refund since
+    // leaves less to pay: the card owes only that much now.
+    await expect(reminder).toContainText(/2,200\.00 left to pay of ₹2,500\.00 on the .+ statement/);
     await expect(reminder).not.toContainText('Amex');
 
     // Cashflow keeps its card bills folded, saying what's in them.
@@ -56,10 +57,9 @@ test.describe('Card bills', () => {
     const dialog = page.getByRole('dialog', { name: 'New transfer' });
     await expect(dialog.getByRole('button', { name: 'From' })).toContainText('Cash');
     await expect(dialog.getByRole('button', { name: 'To' })).toContainText('Regalia');
-    await expect(dialog.getByRole('textbox', { name: 'Amount' })).toHaveValue('2500');
+    await expect(dialog.getByRole('textbox', { name: 'Amount' })).toHaveValue('2200');
     // Named by the months it covers (4 Oct – 3 Nov), as people write it.
     await expect(dialog.getByRole('textbox', { name: 'Note' })).toHaveValue('October statement');
-    await dialog.getByRole('textbox', { name: 'Amount' }).fill('2200');
     await dialog.getByRole('button', { name: 'Transfer', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'To do', exact: true })).toHaveCount(0);
 
@@ -186,4 +186,100 @@ test.describe('Card bills', () => {
     await waitForDB(page);
     await expect(page.getByRole('button', { name: 'Calendar' })).toHaveAttribute('aria-pressed', 'true');
   });
+});
+
+test('a bill counts what the card owed when the statement closed, everywhere; the bank’s figure replaces it', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-12T09:00:00'));
+  await resetAndLoad(page, '/dashboard');
+  const [[cash]] = (await appSql(page, "SELECT id FROM accounts WHERE name = 'Cash'")) as string[][];
+  await appSql(
+    page,
+    `INSERT INTO accounts (id, name, type, currency, opening_balance_minor, statement_day, due_day, pay_from_account_id, starts_on, created_at)
+     VALUES ('card', 'Regalia', 'credit_card', 'INR', 0, 3, 18, ?, '2026-01-01', '2026-01-01')`,
+    [cash],
+  );
+  // 1,000 left unpaid from the October statement, carried over; 2,000 spent since.
+  await appSql(
+    page,
+    `INSERT INTO transactions (id, account_id, amount_minor, kind, occurred_on, created_at) VALUES
+       ('old', 'card', -100000, 'expense', '2026-09-20', '2026-09-20'),
+       ('new', 'card', -200000, 'expense', '2026-10-20', '2026-10-20')`,
+  );
+  await reloadAfterWrites(page);
+  await waitForDB(page);
+  const todo = page.locator('div', { has: page.getByRole('heading', { name: 'To do', exact: true }) }).last();
+  await expect(todo).toContainText(/₹3,000\.00 on the .+ statement · no payment yet/);
+  const forecast = async (amount: string) => {
+    await page.goto('/cashflow');
+    await waitForDB(page);
+    const bills = page.locator('details', { hasText: 'Upcoming card bills' });
+    await bills.locator('summary').click();
+    await expect(bills).toContainText(`Regalia₹${amount}`);
+    await page.goto('/dashboard');
+    await waitForDB(page);
+  };
+  // Cashflow bills the same 3,000 (it used to count only the 2,000 spent since).
+  await forecast('3,000.00');
+
+  // The bank billed 3,120 (fees): given on the To do card, it's the bill everywhere.
+  await todo.getByRole('button', { name: 'Bank billed a different amount?' }).click();
+  await expect(todo.getByLabel('The bank’s bill (INR)')).toHaveValue('3000');
+  await todo.getByLabel('The bank’s bill (INR)').fill('3120');
+  await todo.getByRole('button', { name: 'Save' }).click();
+  await expect(todo).toContainText(/₹3,120\.00 on the .+ statement/);
+  await expect(todo).toContainText('Bank’s bill: ₹3,120.00. Copper has ₹3,000.00, which is ₹120.00 less');
+  await forecast('3,120.00');
+
+  // The same on the card in Accounts; there, the 120 goes in as fees and charges.
+  await page.goto('/accounts');
+  await waitForDB(page);
+  const card = page.locator('main div.rounded-xl', { hasText: 'Regalia' }).last();
+  await expect(card).toContainText('Bank’s bill: ₹3,120.00. Copper has ₹3,000.00, which is ₹120.00 less');
+  await card.getByRole('button', { name: 'Add ₹120.00 as fees and charges' }).click();
+  await expect(card).toContainText('The bank’s bill matches what Copper has.');
+  expect(await appSql(page, "SELECT amount_minor, occurred_on FROM transactions WHERE account_id = 'card' AND id NOT IN ('old', 'new')")).toEqual([
+    [-12000, '2026-11-03'],
+  ]);
+
+  // Part paid: what's left stays to pay, prefilled, and in the forecast.
+  await page.goto('/dashboard');
+  await waitForDB(page);
+  await todo.getByRole('button', { name: 'Pay', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New transfer' });
+  await expect(dialog.getByRole('textbox', { name: 'Amount' })).toHaveValue('3120');
+  await dialog.getByRole('textbox', { name: 'Amount' }).fill('1000');
+  await dialog.getByRole('button', { name: 'Transfer', exact: true }).click();
+  await expect(todo).toContainText(/₹2,120\.00 left to pay of ₹3,120\.00 on the .+ statement/);
+  await forecast('2,120.00');
+
+  // Paying the rest clears it.
+  await todo.getByRole('button', { name: 'Pay', exact: true }).click();
+  await expect(dialog.getByRole('textbox', { name: 'Amount' })).toHaveValue('2120');
+  await dialog.getByRole('button', { name: 'Transfer', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'To do', exact: true })).toHaveCount(0);
+});
+
+test('a card Copper counts no bill for can still take the bank’s, from Accounts', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-12T09:00:00'));
+  await resetAndLoad(page, '/dashboard');
+  // Nothing entered on it: Copper sees no bill for the 3 Nov statement.
+  await appSql(
+    page,
+    `INSERT INTO accounts (id, name, type, currency, opening_balance_minor, statement_day, due_day, starts_on, created_at)
+     VALUES ('card', 'Regalia', 'credit_card', 'INR', 0, 3, 18, '2026-01-01', '2026-01-01')`,
+  );
+  await reloadAfterWrites(page, '/accounts');
+  await waitForDB(page);
+  const card = page.locator('main div.rounded-xl', { hasText: 'Regalia' }).last();
+  await expect(card).not.toContainText('Payment recorded');
+  await card.getByRole('button', { name: 'Enter the bank’s bill amount' }).click();
+  await expect(card.getByLabel('The bank’s bill (INR)')).toHaveValue('');
+  await card.getByLabel('The bank’s bill (INR)').fill('4500');
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(card).toContainText('Bank’s bill: ₹4,500.00. Copper has ₹0.00, which is ₹4,500.00 less');
+  // Now a bill to pay: on the card and in To do.
+  await expect(card).toContainText(/₹4,500\.00 on the .+ statement · no payment yet/);
+  await page.goto('/dashboard');
+  await waitForDB(page);
+  await expect(page.locator('div', { has: page.getByRole('heading', { name: 'To do', exact: true }) }).last()).toContainText('Regalia');
 });

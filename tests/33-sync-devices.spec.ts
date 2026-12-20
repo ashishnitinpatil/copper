@@ -203,7 +203,7 @@ test('Stop syncing stops it at once, keeps it stopped, and Sync now picks it up 
 
   // The book changed elsewhere, and the download is slow: the sync on opening
   // Settings sits on it.
-  drive.book()!.version++;
+  drive.changeElsewhere();
   drive.downloadDelayMs = 60_000;
   await page.goto('/settings');
   await ready(page);
@@ -245,7 +245,7 @@ test('Stop syncing stops it at once, keeps it stopped, and Sync now picks it up 
   await expect(stoppedRow).toContainText('download');
 });
 
-test('the sync bar shows only when a sync has something to bring in or send', async ({ page }) => {
+test('the sync bar shows only when a sync has something to bring in', async ({ page }) => {
   const drive = new FakeDrive();
   await startedBook(page, drive);
   const bar = page.getByRole('progressbar', { name: 'Syncing' });
@@ -268,10 +268,37 @@ test('the sync bar shows only when a sync has something to bring in or send', as
   // The book changed elsewhere: this sync brings it in, and says so.
   drive.metaDelayMs = 0;
   drive.downloadDelayMs = 1500;
-  drive.book()!.version++;
+  drive.changeElsewhere();
   await page.getByRole('button', { name: 'Sync now' }).click();
   await expect(bar).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Downloading' })).toBeVisible();
+});
+
+test('Drive raising the book’s version with the same content downloads nothing', async ({ page }) => {
+  const drive = new FakeDrive();
+  await startedBook(page, drive);
+  await page.goto('/settings');
+  await ready(page);
+  // Settle first: the sync opening Settings runs, and anything written at start-up goes up.
+  let before = await lastSync(page);
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await synced(page, before);
+  // Drive does this on its own, now and then; the content is what this device wrote.
+  drive.touch();
+  drive.calls = [];
+  before = await lastSync(page);
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await synced(page, before);
+  expect(drive.calls.filter((c) => c === 'download' || c === 'upload')).toEqual([]);
+
+  // An entry added here afterwards just goes up: nothing comes down first.
+  await appSql(page, "UPDATE accounts SET name = 'Wallet two' WHERE name = 'Cash'");
+  drive.calls = [];
+  before = await lastSync(page);
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await synced(page, before);
+  expect(drive.calls.filter((c) => c === 'download')).toEqual([]);
+  expect(drive.calls).toContain('upload');
 });
 
 /** A second device that joins the book `drive` holds, and has synced it. */

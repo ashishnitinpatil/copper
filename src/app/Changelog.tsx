@@ -22,6 +22,20 @@ const RELEASES: Release[] = [
           'Each group on the Accounts page now shows what its accounts add up to, for example all your cards together. Tap “Cards” or “Bank” to see just that total.',
         ],
       },
+      {
+        title: 'Credit cards',
+        items: [
+          'A card’s bill is now the same on every screen. Cashflow used to count only what you spent since the last statement. Now it counts the full bill, including anything still unpaid from before, just as To do and Pay bill already did.',
+          'Paying part of a bill no longer marks it paid. To do shows what’s left, and Pay fills in that amount. A bill that showed as paid may now show what’s left. Pay the rest, or enter the bank’s amount if Copper’s was wrong.',
+          'If the bank’s bill differs from Copper’s, tap “Bank billed a different amount?” on the bill and enter the bank’s figure (on the Accounts page, also for a card Copper shows no bill for). Copper then uses it in To do, Pay bill and Cashflow, and shows the gap. If the bank’s amount is higher (fees, interest), one tap adds the difference to the card.',
+        ],
+      },
+      {
+        title: 'Sync',
+        items: [
+          'Sync no longer re-downloads your data when nothing has changed on another device, and adding an entry no longer flashes “Syncing” each time. New entries still upload to Google Drive in the background.',
+        ],
+      },
     ],
   },
   {

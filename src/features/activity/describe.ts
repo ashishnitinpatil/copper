@@ -265,6 +265,14 @@ const accountLabel: Labeler = (L, row, field, old, next) => {
       };
     case 'starts_on':
       return { label: 'Balance as of', from: orNone(date(old)), to: orNone(date(next)) };
+    case 'bank_bill': {
+      // "2026-12-23:4500000": a statement's amount as the bank billed it.
+      const bill = (v: unknown) => {
+        const [, minor] = str(v).split(':');
+        return minor ? money(Number(minor), cur) : 'None';
+      };
+      return { label: 'Bank’s bill', from: bill(old), to: bill(next) };
+    }
     default:
       return null;
   }

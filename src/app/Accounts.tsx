@@ -47,6 +47,7 @@ import { getLoanStats, loanTerms, type LoanStats } from '@/db/queries/loans';
 import { LoanPaymentModal } from './LoanPaymentModal';
 import { TransferModal, type TransferDraft } from './TransferModal';
 import {
+  BankBill,
   billNote,
   CardPlansModal,
   ConvertModal,
@@ -131,7 +132,8 @@ export function Accounts() {
   const [payingCard, setPayingCard] = useState<TransferDraft | null>(null);
   const [plansOf, setPlansOf] = useState<Account | null>(null);
   const [converting, setConverting] = useState<Conversion | null>(null);
-  const billsQuery = useCardBills();
+  // Every card with a statement day: one Copper counts no bill for can still take the bank's.
+  const billsQuery = useCardBills(undefined, true);
   const bills = useMemo(() => new Map((billsQuery.data ?? []).map((b) => [b.account.id, b])), [billsQuery.data]);
   const planTotals = useCardPlanTotals().data ?? new Map<string, { count: number; left: number }>();
 
@@ -266,7 +268,7 @@ export function Accounts() {
                     card: acct,
                     statementDate: bill?.statementDate ?? lastStatementDate(acct.statement_day!),
                     // A paid bill asks for nothing more.
-                    billed: bill && !bill.paid ? bill.amount : 0,
+                    billed: bill && !bill.paid ? bill.left : 0,
                     owed: Math.max(0, -(balances.get(acct.id) ?? acct.opening_balance_minor)),
                   });
                 }}
@@ -312,7 +314,7 @@ export function Accounts() {
             setConverting({
               card,
               statementDate: plan.converted_on!,
-              billed: bill?.statementDate === plan.converted_on && !bill.paid ? bill.amount : 0,
+              billed: bill?.statementDate === plan.converted_on && !bill.paid ? bill.left : 0,
               owed: Math.max(0, -(balances.get(card.id) ?? card.opening_balance_minor)),
             });
           }
@@ -347,7 +349,7 @@ interface AccountCardProps {
   showType: boolean;
   paid?: LoanStats;
   onPay: () => void;
-  /** A card's latest bill, when it owed money at its statement. */
+  /** A card's latest statement (with nothing billed, only to take the bank's figure). */
   bill?: CardBill;
   onPayBill: () => void;
   /** Convert some or all of the latest statement to instalments. */
@@ -373,6 +375,8 @@ function AccountCard({
   onShowPlans,
   compact,
 }: AccountCardProps) {
+  // The bill shown on the card: one the statement actually asked for.
+  const shown = bill && bill.amount > 0 ? bill : undefined;
   // A loan with its terms filled in gets the loan view. Without them (say, a
   // debt between friends brought over from Monefy) it's a plain balance, which
   // may run either way.
@@ -480,15 +484,15 @@ function AccountCard({
             className={`mt-3 block text-2xl font-semibold tabular-nums ${balanceMinor < 0 ? 'text-clay-400' : 'text-slate-50'}`}
           />
         )}
-        {bill && !bill.paid ? (
+        {shown && !shown.paid ? (
           <div className="mt-2 text-xs">
-            <span className={dueText(bill).tone}>{dueText(bill).text}</span>
-            <span className="block text-slate-500">{billNote(bill)}</span>
+            <span className={dueText(shown).tone}>{dueText(shown).text}</span>
+            <span className="block text-slate-500">{billNote(shown)}</span>
           </div>
-        ) : bill ? (
-          <div className="mt-2 text-xs text-slate-500">{billNote(bill)}</div>
+        ) : shown ? (
+          <div className="mt-2 text-xs text-slate-500">{billNote(shown)}</div>
         ) : null}
-        {bill ? null : account.type === 'credit_card' && !account.statement_day ? (
+        {shown ? null : account.type === 'credit_card' && !account.statement_day ? (
           <div className="mt-2 text-xs text-slate-500">Add its statement day to be reminded of unpaid bills</div>
         ) : account.type === 'credit_card' && account.due_day && (
           <div className="mt-2 text-xs text-slate-500">
@@ -513,6 +517,12 @@ function AccountCard({
             {plans.count === 1 ? '1 instalment plan' : `${plans.count} instalment plans`} ·{' '}
             {formatMoney(plans.left, account.currency)} still to be billed
           </button>
+        </div>
+      )}
+      {bill && (!shown || !bill.paid || bill.bank !== null) && (
+        // Outside the card's edit button, like the plans line.
+        <div className="-mt-2 px-3 pb-3 sm:px-4">
+          <BankBill bill={bill} />
         </div>
       )}
       <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-3 sm:px-4 sm:pb-4">

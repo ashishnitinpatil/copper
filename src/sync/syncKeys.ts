@@ -6,6 +6,9 @@ export const SYNC_KEYS = {
   // Drive `version` of the book when this device last merged or wrote it. A
   // different version on the server means someone else changed it.
   BOOK_VERSION: 'sync.book_version',
+  // Drive's MD5 of that same book. Drive also raises `version` for changes that
+  // aren't to the content; an unchanged MD5 means there's nothing to download.
+  BOOK_MD5: 'sync.book_md5',
   // Local crsql db_version after the last successful sync. Higher now means
   // this device has changes the book doesn't have yet.
   SYNCED_DB_VERSION: 'sync.synced_db_version',

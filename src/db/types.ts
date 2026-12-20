@@ -38,6 +38,10 @@ export interface Account {
   starts_on: string;
   archived_at: string | null;
   created_at: string;
+  /** A card's statement as the bank billed it, "2026-12-23:4500000" (statement
+   *  date and amount in minor units, one value so two devices can't mix them);
+   *  '' when not given. Only the statement with that date uses it. */
+  bank_bill: string;
 }
 
 export interface Category {

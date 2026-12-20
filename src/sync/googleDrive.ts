@@ -10,6 +10,8 @@ export interface DriveFile {
   size?: string;
   /** Drive's monotonically increasing content version (a decimal string). */
   version?: string;
+  /** MD5 of the file's bytes: says whether the content itself changed. */
+  md5Checksum?: string;
   owners?: { displayName?: string; emailAddress?: string; me?: boolean }[];
   /** Private key/values this app attached to the file. */
   appProperties?: Record<string, string>;
@@ -17,7 +19,7 @@ export interface DriveFile {
   capabilities?: { canShare?: boolean };
 }
 
-const META_FIELDS = 'id,name,mimeType,modifiedTime,createdTime,size,version,owners(displayName,emailAddress,me),appProperties,capabilities(canShare)';
+const META_FIELDS = 'id,name,mimeType,modifiedTime,createdTime,size,version,md5Checksum,owners(displayName,emailAddress,me),appProperties,capabilities(canShare)';
 
 interface DriveListResponse {
   files: DriveFile[];

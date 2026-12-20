@@ -298,10 +298,11 @@ async function resolveBook(token: string, cached: string | null): Promise<string
 // next sync simply doesn't trust it.
 async function recordSynced(
   db: DB,
-  version: string | undefined,
+  file: { version?: string; md5Checksum?: string },
   dbVersion: number,
   book: { bookId: string; siteHex: string; bytes: Uint8Array; checkedAt: number; cells?: ChangeRow[] },
 ): Promise<void> {
+  const version = file.version;
   const copy = {
     site: book.siteHex,
     bookId: book.bookId,
@@ -316,10 +317,24 @@ async function recordSynced(
   if (book.cells) unpacked = { key: copyKey(copy), cells: book.cells };
   await setSettings(db, {
     [SYNC_KEYS.BOOK_VERSION]: version ?? '',
+    [SYNC_KEYS.BOOK_MD5]: file.md5Checksum ?? '',
     [SYNC_KEYS.SYNCED_DB_VERSION]: String(dbVersion),
     [SYNC_KEYS.LAST_SYNC_AT]: new Date().toISOString(),
     [SYNC_KEYS.MERGE_PENDING]: '',
   });
+}
+
+// The book on Drive got a new version but not new content: stamp this device's
+// copy with it too, so the copy stays trusted (see trustedCopy).
+async function adoptVersion(db: DB, from: string, to: string): Promise<void> {
+  const copy = await loadBookCache();
+  if (copy && copy.version === from) {
+    const key = copyKey(copy);
+    const moved = { ...copy, version: to };
+    await saveBookCache(moved);
+    if (unpacked?.key === key) unpacked = { key: copyKey(moved), cells: unpacked.cells };
+  }
+  await setSetting(db, SYNC_KEYS.BOOK_VERSION, to);
 }
 
 // Other devices in the book, as lower-case hex site ids. Read from the synced
@@ -372,7 +387,7 @@ export async function syncNow(
     const winner = await findBook(token);
     if (!winner || winner.id === file.id) {
       await setSetting(db, SYNC_KEYS.BOOK_FILE_ID, file.id);
-      await recordSynced(db, file.version, dbv, { bookId: file.id, siteHex, bytes: body, checkedAt: Date.now() });
+      await recordSynced(db, file, dbv, { bookId: file.id, siteHex, bytes: body, checkedAt: Date.now() });
       return { pushed: 1, pulled, peers: 0, uploadedFile: BOOK_FILE_NAME, wrote: 'created' };
     }
     await deleteFile(token, file.id);
@@ -400,7 +415,7 @@ export async function syncNow(
     const body = await encodeLocalBook(db, siteHex);
     const file = await updateBinaryFile(token, bookId, BOOK_MIME, body);
     await setSetting(db, SYNC_KEYS.PENDING_OVERWRITE, '');
-    await recordSynced(db, file.version, dbv, { bookId, siteHex, bytes: body, checkedAt: Date.now() });
+    await recordSynced(db, file, dbv, { bookId, siteHex, bytes: body, checkedAt: Date.now() });
     return { pushed: 1, pulled, peers: 0, uploadedFile: BOOK_FILE_NAME, wrote: 'replaced' };
   }
 
@@ -413,8 +428,19 @@ export async function syncNow(
   for (let attempt = 1; ; attempt++) {
     signal?.throwIfAborted();
     const meta = await getFileMeta(token, bookId);
-    const now = await getSettings(db, [SYNC_KEYS.BOOK_VERSION, SYNC_KEYS.SYNCED_DB_VERSION, SYNC_KEYS.MERGE_PENDING]);
-    const remoteChanged = meta.version !== now[SYNC_KEYS.BOOK_VERSION];
+    const now = await getSettings(db, [
+      SYNC_KEYS.BOOK_VERSION,
+      SYNC_KEYS.BOOK_MD5,
+      SYNC_KEYS.SYNCED_DB_VERSION,
+      SYNC_KEYS.MERGE_PENDING,
+    ]);
+    let remoteChanged = meta.version !== now[SYNC_KEYS.BOOK_VERSION];
+    // Drive raises the version for more than new content. The same bytes as the
+    // book this device last merged or wrote: nothing new, so no download.
+    if (remoteChanged && meta.md5Checksum && meta.md5Checksum === now[SYNC_KEYS.BOOK_MD5]) {
+      await adoptVersion(db, now[SYNC_KEYS.BOOK_VERSION] ?? '', meta.version ?? '');
+      remoteChanged = false;
+    }
     const syncedDbv = Number(now[SYNC_KEYS.SYNCED_DB_VERSION] ?? -1);
     const localChanged = (await getLocalDbVersion(db)) !== syncedDbv;
 
@@ -427,7 +453,9 @@ export async function syncNow(
 
     let needsUpload = localChanged;
     let mergedDbv = 0;
-    onProgress?.({ stage: 'prepare', done: 0, total: 0 });
+    // Only bringing changes in is shown: sending this device's own (already
+    // saved here) goes up quietly.
+    if (remoteChanged) onProgress?.({ stage: 'prepare', done: 0, total: 0 });
     const known = await getCopy();
     // The book an upload builds on, plus what changed here since `baseSince`.
     // Without a copy, the upload reads the whole local database instead.
@@ -522,7 +550,7 @@ export async function syncNow(
 
     if (!needsUpload) {
       // Only a pull gets here (a local change always uploads).
-      await recordSynced(db, meta.version, mergedDbv, { bookId, siteHex, bytes: pulledBytes!, checkedAt, cells: pulledCells });
+      await recordSynced(db, meta, mergedDbv, { bookId, siteHex, bytes: pulledBytes!, checkedAt, cells: pulledCells });
       break;
     }
     signal?.throwIfAborted();
@@ -538,7 +566,7 @@ export async function syncNow(
       throw new BookBusyError();
     }
     const file = await updateBinaryFile(token, bookId, BOOK_MIME, body);
-    await recordSynced(db, file.version, dbv, { bookId, siteHex, bytes: body, checkedAt, cells });
+    await recordSynced(db, file, dbv, { bookId, siteHex, bytes: body, checkedAt, cells });
     return { pushed, pulled, peers: await peerCount(db, siteHex), uploadedFile: BOOK_FILE_NAME };
   }
   await setSetting(db, SYNC_KEYS.LAST_SYNC_AT, new Date().toISOString());

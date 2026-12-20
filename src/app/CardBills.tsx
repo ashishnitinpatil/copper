@@ -1,23 +1,28 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { AccountGlyph } from '@/components/accountOptions';
 import { useQuery } from '@/db/useQuery';
 import type { Account } from '@/db/types';
-import { getCardBills, statementName, type CardBill } from '@/features/creditCards/statementEngine';
+import { bankBillValue, getCardBills, statementName, type CardBill } from '@/features/creditCards/statementEngine';
+import { useDB } from '@/db/DBProvider';
+import { setBankBill } from '@/db/queries/accounts';
+import { createTransaction } from '@/db/queries/transactions';
+import { partCategory } from '@/db/queries/loans';
 import { getConversion, listCardPlans, type CardPlanInfo } from '@/db/queries/cardPlans';
 import { instalmentAmount, planProgress, progressLabel, unbilledAfter } from '@/features/creditCards/plans';
 import { Modal } from '@/components/ui/Modal';
 import { useNavigate } from 'react-router-dom';
 import { CalendarClock } from 'lucide-react';
 import { parseDateString, toDateString } from '@/lib/dates';
-import { formatMoney } from '@/lib/money';
+import { formatMoney, fromMinor, parseAmount } from '@/lib/money';
 import { TransferModal, type TransferDraft } from './TransferModal';
 import { InstalmentPlanSection, PlanIncomplete, type PendingPlan } from './InstalmentPlanSection';
 
-export function useCardBills(priority?: 'later') {
+/** `all`: every card with a statement day, a bill or not (see getCardBills). */
+export function useCardBills(priority?: 'later', all = false) {
   return useQuery<CardBill[]>(
-    useCallback((d) => getCardBills(d), []),
-    { deps: ['accounts', 'transactions', 'card_plans'], cacheKey: 'card-bills', priority },
+    useCallback((d) => getCardBills(d, undefined, all), [all]),
+    { deps: ['accounts', 'transactions', 'card_plans'], cacheKey: all ? 'card-bills:all' : 'card-bills', priority },
   );
 }
 
@@ -51,10 +56,12 @@ export function dueText(bill: CardBill): { text: string; tone: string } {
 }
 
 export function billNote(bill: CardBill): string {
-  const amount = formatMoney(bill.amount, bill.account.currency);
-  return bill.paid
-    ? `Payment recorded for the ${shortDate(bill.statementDate)} statement of ${amount}`
-    : `${amount} on the ${shortDate(bill.statementDate)} statement · no payment yet`;
+  const money = (n: number) => formatMoney(n, bill.account.currency);
+  const statement = `the ${shortDate(bill.statementDate)} statement`;
+  if (bill.paid) return `Payment recorded for ${statement} of ${money(bill.amount)}`;
+  // Part paid, or a refund since: less than the statement left to pay.
+  if (bill.left < bill.amount) return `${money(bill.left)} left to pay of ${money(bill.amount)} on ${statement}`;
+  return `${money(bill.amount)} on ${statement} · no payment yet`;
 }
 
 /** Where a card's bill is paid from (its own setting, else the main account), for the bill's amount. */
@@ -67,7 +74,7 @@ export function payDraft(card: Account, accounts: Account[], bill?: CardBill): T
     toId: card.id,
     // Named like people write it on the payment: "August - September statement".
     note: bill && card.statement_day ? statementName(bill.statementDate, card.statement_day) : `${card.name} bill`,
-    ...(bill && !bill.paid && from?.currency === card.currency ? { amountMinor: bill.amount } : {}),
+    ...(bill && !bill.paid && from?.currency === card.currency ? { amountMinor: bill.left } : {}),
   };
 }
 
@@ -82,12 +89,127 @@ export function CardBillRow({ bill, accounts }: { bill: CardBill; accounts: Acco
         <div className="truncate text-sm font-medium text-slate-50">{bill.account.name}</div>
         <div className={`text-xs ${due.tone}`}>{due.text}</div>
         <div className="text-[11px] text-slate-500">{billNote(bill)}</div>
+        <BankBill bill={bill} />
       </div>
       <Button size="sm" variant="secondary" onClick={() => setPaying(payDraft(bill.account, accounts, bill))}>
         Pay
       </Button>
       <TransferModal open={!!paying} draft={paying} accounts={accounts} onClose={() => setPaying(null)} />
     </li>
+  );
+}
+
+/**
+ * The statement as the bank billed it, when Copper's figure isn't quite it:
+ * fees, interest, a currency charge, or an entry missing or dated differently.
+ * Given, it's what Copper uses for that statement everywhere (To do, Pay bill,
+ * Cashflow); Copper's own figure stays beside it, so the gap shows. One shared
+ * piece, on the To do card and on the card in Accounts.
+ */
+export function BankBill({ bill }: { bill: CardBill }) {
+  const db = useDB();
+  const id = useId();
+  const cur = bill.account.currency;
+  const money = (n: number) => formatMoney(n, cur);
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const gap = bill.bank === null ? 0 : bill.bank - bill.counted;
+  const link = 'text-[11px] font-medium text-brand-400 underline decoration-dotted underline-offset-2 hover:text-brand-300';
+
+  const save = async (minor: number | null) => {
+    if (!db) return;
+    setBusy(true);
+    try {
+      // The same as Copper's figure: nothing to keep.
+      await setBankBill(db, bill.account.id, bankBillValue(bill.statementDate, minor === bill.counted ? null : minor));
+      setEditing(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Fees, interest or a currency charge the bank added: one entry on the card,
+  // on the statement's date, so its balance matches the bank's. Deleted like any entry.
+  const addGap = async () => {
+    if (!db || gap <= 0) return;
+    setBusy(true);
+    try {
+      await createTransaction(db, {
+        account_id: bill.account.id,
+        category_id: await partCategory(db, 'fee'),
+        amount_minor: gap,
+        kind: 'expense',
+        occurred_on: bill.statementDate,
+        note: `Fees and charges on the ${shortDate(bill.statementDate)} statement`,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (editing) {
+    const minor = parseAmount(value, cur);
+    return (
+      <form
+        className="mt-1.5 flex flex-wrap items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (minor !== null && minor > 0) void save(minor);
+        }}
+      >
+        <label htmlFor={id} className="text-[11px] text-slate-400">
+          The bank’s bill ({cur})
+        </label>
+        <input
+          id={id}
+          autoFocus
+          inputMode="decimal"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          className="w-28 rounded-md border border-slate-700 bg-slate-900/60 px-2 py-1 text-sm tabular-nums text-slate-50 focus:border-brand-400 focus:outline-none"
+        />
+        <Button size="sm" type="submit" disabled={busy || minor === null || minor <= 0}>
+          Save
+        </Button>
+        {bill.bank !== null && (
+          <button type="button" className={link} onClick={() => void save(null)} disabled={busy}>
+            Use Copper’s figure
+          </button>
+        )}
+        <button type="button" className={link} onClick={() => setEditing(false)}>
+          Cancel
+        </button>
+      </form>
+    );
+  }
+  const edit = () => {
+    setValue(bill.amount > 0 ? String(fromMinor(bill.amount, cur)) : '');
+    setEditing(true);
+  };
+  if (bill.bank === null) {
+    return (
+      <button type="button" className={`${link} mt-0.5`} onClick={edit}>
+        {/* Copper counts no bill: the bank may still have sent one. */}
+        {bill.amount > 0 ? 'Bank billed a different amount?' : 'Enter the bank’s bill amount'}
+      </button>
+    );
+  }
+  return (
+    <div className="mt-0.5 text-[11px] text-slate-500">
+      {gap === 0
+        ? 'The bank’s bill matches what Copper has.'
+        : gap > 0
+          ? `Bank’s bill: ${money(bill.bank!)}. Copper has ${money(bill.counted)}, which is ${money(gap)} less (fees, interest, or an entry missing from Copper).`
+          : `Bank’s bill: ${money(bill.bank!)}. Copper has ${money(bill.counted)}, which is ${money(-gap)} more (maybe an entry was added twice, or dated after the statement).`}{' '}
+      {gap > 0 && (
+        <button type="button" className={link} onClick={() => void addGap()} disabled={busy}>
+          Add {money(gap)} as fees and charges
+        </button>
+      )}{' '}
+      <button type="button" className={link} onClick={edit}>
+        Change
+      </button>
+    </div>
   );
 }
 

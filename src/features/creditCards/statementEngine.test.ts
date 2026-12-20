@@ -30,11 +30,12 @@ function card(over: Partial<Account>): Account {
     starts_on: '2020-01-01',
     archived_at: null,
     created_at: '',
+    bank_bill: '',
     ...over,
   };
 }
 
-type Sums = { closed?: number; paid?: number; open?: number };
+type Sums = { closed?: number; paid?: number; open?: number; now?: number };
 
 function fakeDB(cards: Account[], sumsById: Record<string, Sums> = {}, plans: unknown[] = []): DB {
   return {
@@ -43,7 +44,10 @@ function fakeDB(cards: Account[], sumsById: Record<string, Sums> = {}, plans: un
       if (sql.includes('FROM accounts')) return cards as unknown[];
       const id = params?.[params.length - 1] as string;
       const s = sumsById[id] ?? {};
-      return [{ closed: s.closed ?? 0, paid: s.paid ?? 0, open: s.open ?? 0 }];
+      // The closed statement's bill is what was owed when it closed.
+      // Owed now: by default, what the statement billed plus the open cycle, less payments.
+      const now = s.now ?? -((s.closed ?? 0) + (s.open ?? 0) - (s.paid ?? 0));
+      return [{ owed: -(s.closed ?? 0), paid: s.paid ?? 0, open: s.open ?? 0, now }];
     },
   } as unknown as DB;
 }
@@ -136,15 +140,15 @@ describe('getCreditCardStatements', () => {
 });
 
 describe('getCardBills', () => {
-  // Answers the bill query with what the card owed at the statement and how
-  // many payments came after it, and notes the dates asked about.
-  function billDB(cards: Account[], owed: number, paid: number, asked: unknown[][] = [], plans: unknown[] = []): DB {
+  // Answers the bill query with what the card owed at the statement and what
+  // was paid in after it, and notes the dates asked about.
+  function billDB(cards: Account[], owed: number, paid: number, asked: unknown[][] = [], plans: unknown[] = [], now = owed + paid): DB {
     return {
       execO: async (sql: string, params?: unknown[]) => {
         if (sql.includes('FROM card_plans')) return plans;
         if (sql.includes('FROM accounts')) return cards as unknown[];
         asked.push(params ?? []);
-        return [{ owed, paid }];
+        return [{ owed, paid, now }];
       },
     } as unknown as DB;
   }
@@ -158,10 +162,38 @@ describe('getCardBills', () => {
     expect(bill.paid).toBe(false);
     // Owed is counted up to the statement; payments after it, up to the due date
     // (a payment scheduled for it counts).
-    expect(asked[0]).toEqual([0, '2026-11-03', '2020-01-01', '2020-01-01', '2026-11-03', '2026-11-18', 'cc1']);
+    expect(asked[0]).toEqual([
+      0, '2026-11-03', '2020-01-01', '2020-01-01',
+      '2026-11-03', '2026-11-18',
+      0, '2026-11-18', '2020-01-01', '2020-01-01',
+      'cc1',
+    ]);
 
-    const [paid] = await getCardBills(billDB([card({ statement_day: 3, due_day: 18 })], -500000, 1), '2026-11-12');
+    const [paid] = await getCardBills(billDB([card({ statement_day: 3, due_day: 18 })], -500000, 500000), '2026-11-12');
     expect(paid.paid).toBe(true);
+  });
+
+  it('part of a bill paid leaves the rest to pay', async () => {
+    const [bill] = await getCardBills(billDB([card({ statement_day: 3, due_day: 18 })], -500000, 200000), '2026-11-12');
+    expect(bill).toMatchObject({ amount: 500000, paidSoFar: 200000, left: 300000, paid: false });
+  });
+
+  it('a refund since the statement covers the rest: never more left than the card owes', async () => {
+    // Billed 2,500; a 300 refund came in, then 2,200 was paid: the card owes nothing.
+    const [bill] = await getCardBills(billDB([card({ statement_day: 3, due_day: 18 })], -250000, 220000, [], [], 0), '2026-11-12');
+    expect(bill).toMatchObject({ left: 0, paid: true });
+  });
+
+  it('the bank’s figure, given for this statement, is what it asks for; Copper’s stays alongside', async () => {
+    const visa = card({ statement_day: 3, due_day: 18, bank_bill: '2026-11-03:512000' });
+    const [bill] = await getCardBills(billDB([visa], -500000, 512000), '2026-11-12');
+    expect(bill).toMatchObject({ amount: 512000, counted: 500000, bank: 512000, left: 0, paid: true });
+    // Nothing paid yet: all of the bank's figure is left, though Copper's balance is less.
+    const [unpaid] = await getCardBills(billDB([visa], -500000, 0), '2026-11-12');
+    expect(unpaid).toMatchObject({ left: 512000, paid: false });
+    // Given for an earlier statement: not this one's.
+    const [next] = await getCardBills(billDB([visa], -500000, 0), '2026-12-12');
+    expect(next).toMatchObject({ amount: 500000, bank: null });
   });
 
   it('no bill when nothing was owed at the statement', async () => {

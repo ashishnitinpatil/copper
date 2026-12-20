@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import type { BrowserContext, Page, Route } from '@playwright/test';
 
 // A Google Drive in memory, for the calls Copper's sync makes (src/sync/
@@ -34,6 +36,18 @@ export class FakeDrive {
     await target.route(/https:\/\/www\.googleapis\.com\/(upload\/)?drive\/v3\/.*/, (route) => this.handle(route));
   }
 
+  /** The book changed on another device: new bytes (the same book packed again), a new version. */
+  changeElsewhere(f = this.book()) {
+    if (!f) return;
+    f.bytes = gzipSync(gunzipSync(f.bytes), { level: f.version % 2 ? 1 : 9 });
+    f.version++;
+  }
+
+  /** What real Drive does now and then: a new version with the same content. */
+  touch(f = this.book()) {
+    if (f) f.version++;
+  }
+
   /** The shared book, as stored. */
   book(): FakeFile | undefined {
     return [...this.files.values()].find((f) => f.name.endsWith('.json.gz') && !f.parents.some((p) => this.isBackups(p)));
@@ -50,6 +64,7 @@ export class FakeDrive {
       mimeType: f.mimeType,
       parents: f.parents,
       version: String(f.version),
+      md5Checksum: createHash('md5').update(f.bytes).digest('hex'),
       createdTime: f.createdTime,
       modifiedTime: f.modifiedTime,
       size: String(f.bytes.length),

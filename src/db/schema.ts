@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   icon                  TEXT,
   starts_on             TEXT NOT NULL DEFAULT '',
   archived_at           TEXT,
-  created_at            TEXT NOT NULL DEFAULT ''
+  created_at            TEXT NOT NULL DEFAULT '',
+  bank_bill             TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS categories (
