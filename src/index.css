@@ -336,11 +336,11 @@
 
 @media (prefers-reduced-motion: no-preference) {
   /* Exclude fixed overlays (toast, modals) — fade-rise's translateY would
-     clobber their own positioning transforms. Note this only covers direct
-     children; fade-rise leaves a lasting transform on each block, so any
-     nested position:fixed overlay must portal out (see components/ui/Modal). */
+     clobber their own positioning transforms. "backwards", not "both": once
+     it ends the block keeps no transform, which would otherwise pin anything
+     position:fixed inside it (a hint's phone panel) to the block, not the screen. */
   .page-enter > *:not(.fixed) {
-    animation: fade-rise 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: fade-rise 380ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
   .page-enter > *:nth-child(2) {
     animation-delay: 55ms;

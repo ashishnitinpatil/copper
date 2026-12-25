@@ -224,3 +224,17 @@ test('balances read ahead by another page are kept for next time too', async ({ 
   await expect.poll(() => keptKey(page, 'account-balances')).not.toBeNull();
   await expect.poll(() => keptKey(page, 'accounts')).not.toBeNull();
 });
+
+test('on a phone, the balance’s “?” opens its tip on screen, above the bottom menu', async ({ page }) => {
+  await resetAndLoad(page, '/dashboard');
+  await waitForDB(page);
+  await page.setViewportSize({ width: 375, height: 800 });
+  // Let the page finish settling in (its blocks fade and rise when it opens).
+  await page.waitForTimeout(800);
+  await page.getByRole('button', { name: 'How the balance is calculated' }).click();
+  const tip = page.getByRole('tooltip').filter({ hasText: 'Balances count transactions up to today only' });
+  await expect(tip).toBeVisible();
+  const box = (await tip.boundingBox())!;
+  expect(box.y).toBeGreaterThan(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(800);
+});
