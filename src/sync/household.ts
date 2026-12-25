@@ -62,8 +62,8 @@ export interface SyncResult {
 export interface SyncProgress {
   /** Downloading the book (bytes), getting it ready (unpacking and comparing
    *  with this device; no count), merging (cells), finishing (checking what
-   *  this device has that the book lacks; no count), then sending this
-   *  device's changes back up (no count). */
+   *  this device has that the book lacks; no count), then sending the book
+   *  back up (packing it: no count; then bytes). */
   stage: 'download' | 'prepare' | 'apply' | 'finish' | 'upload';
   done: number;
   total: number;
@@ -136,6 +136,10 @@ async function readBook(
   onProgress?.({ stage: 'prepare', done: 0, total: 0 });
   return { book: await gunzipJson<BookFile>(bytes), bytes };
 }
+
+/** Reports the book going up, in bytes. */
+const uploading = (onProgress?: SyncProgressFn) =>
+  onProgress && ((done: number, total: number) => onProgress({ stage: 'upload', done, total }));
 
 async function encodeCells(db: DB, cells: ChangeRow[], siteHex: string): Promise<Uint8Array> {
   const generation = (await getSetting(db, SYNC_KEYS.BOOK_GENERATION)) || undefined;
@@ -377,9 +381,10 @@ export async function syncNow(
   if (!bookId) {
     await newGeneration(db);
     const folderId = await ensureAppFolder(db, token);
+    onProgress?.({ stage: 'upload', done: 0, total: 0 });
     const dbv = await getLocalDbVersion(db);
     const body = await encodeLocalBook(db, siteHex);
-    const file = await createBinaryFile(token, folderId, BOOK_FILE_NAME, BOOK_MIME, body);
+    const file = await createBinaryFile(token, folderId, BOOK_FILE_NAME, BOOK_MIME, body, uploading(onProgress));
     await setSettings(db, { [SYNC_KEYS.PENDING_OVERWRITE]: '', [SYNC_KEYS.PENDING_SAFETY_BACKUP]: '' });
     start[SYNC_KEYS.PENDING_OVERWRITE] = start[SYNC_KEYS.PENDING_SAFETY_BACKUP] = null;
     // Another device of this account may have created one at the same moment.
@@ -411,9 +416,10 @@ export async function syncNow(
   // rows back in as duplicates.
   if (start[SYNC_KEYS.PENDING_OVERWRITE]) {
     await newGeneration(db);
+    onProgress?.({ stage: 'upload', done: 0, total: 0 });
     const dbv = await getLocalDbVersion(db);
     const body = await encodeLocalBook(db, siteHex);
-    const file = await updateBinaryFile(token, bookId, BOOK_MIME, body);
+    const file = await updateBinaryFile(token, bookId, BOOK_MIME, body, uploading(onProgress));
     await setSetting(db, SYNC_KEYS.PENDING_OVERWRITE, '');
     await recordSynced(db, file, dbv, { bookId, siteHex, bytes: body, checkedAt: Date.now() });
     return { pushed: 1, pulled, peers: 0, uploadedFile: BOOK_FILE_NAME, wrote: 'replaced' };
@@ -565,7 +571,7 @@ export async function syncNow(
       if (attempt < MAX_MERGE_ATTEMPTS) continue;
       throw new BookBusyError();
     }
-    const file = await updateBinaryFile(token, bookId, BOOK_MIME, body);
+    const file = await updateBinaryFile(token, bookId, BOOK_MIME, body, uploading(onProgress));
     await recordSynced(db, file, dbv, { bookId, siteHex, bytes: body, checkedAt, cells });
     return { pushed, pulled, peers: await peerCount(db, siteHex), uploadedFile: BOOK_FILE_NAME };
   }

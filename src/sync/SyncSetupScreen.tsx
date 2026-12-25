@@ -40,8 +40,9 @@ export function SyncSetupScreen() {
   // Until the merge starts there's the download (sized, when Drive says how
   // big the file is) and then a step with no count: unpacking the book and
   // comparing it with what's on this device, which can take a while on a phone.
+  // When this device's book is the one going up, that's sized too (in MB).
   const merging = progress?.stage === 'apply';
-  const sized = merging || (progress?.stage === 'download' && progress.total > 0);
+  const sized = merging || ((progress?.stage === 'download' || progress?.stage === 'upload') && progress.total > 0);
   // A resumed merge can find nothing left to do (0 of 0): that's done, not NaN.
   const pct = !progress || !sized ? 0 : progress.total ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 100;
   const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
@@ -52,7 +53,9 @@ export function SyncSetupScreen() {
       : progress?.stage === 'finish'
         ? 'Finishing up…'
         : progress?.stage === 'upload'
-          ? 'Saving your book to Google Drive…'
+          ? progress.total > 0
+            ? `Saving your book to Google Drive — ${mb(progress.done)} of ${mb(progress.total)} MB`
+            : 'Saving your book to Google Drive…'
           : progress?.stage === 'download' && progress.total > 0
             ? `Downloading your book — ${mb(progress.done)} of ${mb(progress.total)} MB`
             : 'Downloading your book…';

@@ -56,17 +56,21 @@ const STEP: Record<SyncProgress['stage'], string> = {
   prepare: 'Comparing',
   apply: 'Merging',
   finish: 'Finishing',
-  upload: 'Uploading',
+  upload: 'Saving',
 };
+
+/** The sync's step and how far along it is: "Uploading 42%", "Comparing…". */
+export function syncStepLabel(progress: SyncProgress | null): string {
+  if (!progress) return 'Syncing…';
+  const share = measured(progress);
+  return `${STEP[progress.stage]}${share === null ? '…' : ` ${Math.round(share * 100)}%`}`;
+}
 
 /** "Syncing…" beside the app name while a sync runs, so updates don't come out of nowhere. */
 export function SyncChip() {
   const { status, progress, moving } = useSync();
   if (status !== 'syncing' || !moving) return null;
-  const share = measured(progress);
-  const label = progress
-    ? `${STEP[progress.stage]}${share === null ? '…' : ` ${Math.round(share * 100)}%`}`
-    : 'Syncing…';
+  const label = syncStepLabel(progress);
   return (
     <span
       role="status"

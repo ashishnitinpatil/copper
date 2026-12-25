@@ -475,3 +475,39 @@ test('an entry that asks first, added on both phones before either syncs, is in 
   expect(await appSql(b, ruleRow)).toEqual(await appSql(page, ruleRow));
   await ctx.close();
 });
+
+test('sending the book up shows how far along it is', async ({ page }) => {
+  const drive = new FakeDrive();
+  await drive.install(page.context());
+  // A faked Drive answers without the bytes ever going out, so the browser
+  // reports no upload progress; report some, as a real connection does partway.
+  await page.addInitScript(() => {
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (body) {
+      const total = body instanceof Blob ? body.size : ((body as Uint8Array | null)?.byteLength ?? 0);
+      setTimeout(() => this.upload.dispatchEvent(new ProgressEvent('progress', { lengthComputable: true, loaded: total / 2, total })), 50);
+      return send.call(this, body);
+    };
+  });
+  await resetAndLoad(page, '/settings');
+  await page.getByRole('tab', { name: 'Sync & sharing' }).click();
+  // The first sync creates the book: a whole-book upload, slow here.
+  drive.uploadDelayMs = 4000;
+  await signInFake(page);
+  await page.reload();
+  await ready(page);
+  await page.getByRole('tab', { name: 'Sync & sharing' }).click();
+  await expect(page.getByText('Saving 50%', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await synced(page, '');
+  drive.uploadDelayMs = 0;
+  await expect(page.getByText(/^Saving \d+%$/)).toHaveCount(0);
+
+  // An everyday change going up says so too, while it's on its way.
+  drive.uploadDelayMs = 4000;
+  const before = await lastSync(page);
+  await addEntry(page, 'u1', 'From A', '2026-12-20');
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await expect(page.getByText('Saving 50%', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await synced(page, before);
+  expect(drive.calls).toContain('upload');
+});

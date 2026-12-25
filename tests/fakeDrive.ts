@@ -25,6 +25,8 @@ export class FakeDrive {
   calls: string[] = [];
   /** Holds each download this long: a slow connection, to watch a sync in progress. */
   downloadDelayMs = 0;
+  /** Holds each book upload (create or replace) this long: a slow connection going up. */
+  uploadDelayMs = 0;
   /** Holds each metadata request this long: a slow "anything new?" check. */
   metaDelayMs = 0;
   /** Requests of these kinds ('meta', 'download', …) never get an answer: a stalled connection. */
@@ -117,6 +119,7 @@ export class FakeDrive {
       const body = req.postDataBuffer() ?? Buffer.alloc(0);
       if (url.searchParams.get('uploadType') === 'multipart') {
         this.calls.push('create');
+        if (this.uploadDelayMs) await new Promise((r) => setTimeout(r, this.uploadDelayMs));
         const boundary = /boundary=(.+)$/.exec(req.headers()['content-type'] ?? '')?.[1] ?? '';
         const parts = splitMultipart(body, boundary);
         const meta = JSON.parse(parts[0].toString('utf8'));
@@ -137,6 +140,7 @@ export class FakeDrive {
     if (path.endsWith('/permissions')) return json({ id: 'perm' });
     if (method === 'PATCH') {
       this.calls.push('upload');
+      if (this.uploadDelayMs) await new Promise((r) => setTimeout(r, this.uploadDelayMs));
       f.bytes = req.postDataBuffer() ?? Buffer.alloc(0);
       f.version++;
       f.modifiedTime = new Date().toISOString();

@@ -3,6 +3,7 @@ import {
   DriveError,
   describeSyncError,
   downloadBytes,
+  updateBinaryFile,
   isBookMissingError,
   isReauthError,
   isTransientSyncError,
@@ -79,6 +80,76 @@ describe('downloadBytes', () => {
     const bytes = await downloadBytes('t', 'f', (done, total) => seen.push([done, total]));
     expect([...bytes]).toEqual([1, 2, 3, 4, 5]);
     expect(seen).toEqual([[3, 5], [5, 5]]);
+  });
+});
+
+describe('updateBinaryFile', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // Just enough of XMLHttpRequest: the test decides how the request ends.
+  class FakeXhr {
+    static end: (x: FakeXhr) => void = () => {};
+    upload: { onprogress?: (e: { loaded: number; total: number; lengthComputable: boolean }) => void } = {};
+    status = 0;
+    responseText = '';
+    timeout = 0;
+    headers: Record<string, string> = {};
+    onload?: () => void;
+    onerror?: () => void;
+    ontimeout?: () => void;
+    open() {}
+    setRequestHeader(k: string, v: string) {
+      this.headers[k] = v;
+    }
+    send() {
+      setTimeout(() => FakeXhr.end(this));
+    }
+  }
+  function fakeXhr(end: (x: FakeXhr) => void) {
+    FakeXhr.end = end;
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+  }
+
+  it('reports bytes as they go up, never all of them before Drive answers, and returns the file', async () => {
+    let sent!: FakeXhr;
+    fakeXhr((x) => {
+      sent = x;
+      x.upload.onprogress?.({ loaded: 50, total: 200, lengthComputable: true });
+      x.upload.onprogress?.({ loaded: 200, total: 200, lengthComputable: true });
+      x.status = 200;
+      x.responseText = '{"id":"f","version":"7"}';
+      x.onload?.();
+    });
+    const seen: [number, number][] = [];
+    const file = await updateBinaryFile('t', 'f', 'application/gzip', new Uint8Array(200), (d, t) => seen.push([d, t]));
+    expect(file).toMatchObject({ id: 'f', version: '7' });
+    expect(seen).toEqual([[50, 200], [198, 200]]);
+    // Sent as a fetch to Drive would be: signed in, typed, and given up on in time.
+    expect(sent.headers).toEqual({ Authorization: 'Bearer t', 'Content-Type': 'application/gzip' });
+    expect(sent.timeout).toBeGreaterThan(0);
+  });
+
+  it('fails the way a fetch does, so sync retries what passes by itself', async () => {
+    fakeXhr((x) => {
+      x.status = 503;
+      x.responseText = 'busy';
+      x.onload?.();
+    });
+    const busy = await updateBinaryFile('t', 'f', 'm', new Uint8Array(1)).catch((e) => e);
+    expect(busy).toBeInstanceOf(DriveError);
+    expect(isTransientSyncError(busy)).toBe(true);
+
+    fakeXhr((x) => {
+      x.status = 404;
+      x.onload?.();
+    });
+    expect(isBookMissingError(await updateBinaryFile('t', 'f', 'm', new Uint8Array(1)).catch((e) => e))).toBe(true);
+
+    fakeXhr((x) => x.onerror?.());
+    expect(isTransientSyncError(await updateBinaryFile('t', 'f', 'm', new Uint8Array(1)).catch((e) => e))).toBe(true);
+
+    fakeXhr((x) => x.ontimeout?.());
+    expect(isTransientSyncError(await updateBinaryFile('t', 'f', 'm', new Uint8Array(1)).catch((e) => e))).toBe(true);
   });
 });
 

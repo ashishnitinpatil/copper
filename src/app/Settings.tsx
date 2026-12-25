@@ -5,6 +5,7 @@ import { RefreshCw, Palette, Download, Pencil, Plus, type LucideIcon } from 'luc
 import { PageShell } from './PageShell';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { syncStepLabel } from '@/components/ActivityBar';
 import { Input, Select } from '@/components/ui/Input';
 import { Combobox } from '@/components/ui/Combobox';
 import { Modal } from '@/components/ui/Modal';
@@ -699,7 +700,7 @@ function SyncSection() {
     if (needsChoice) return sync.newerBook ? 'Update Copper to continue' : 'Needs your choice';
     switch (sync.status) {
       case 'syncing':
-        return 'Syncing…';
+        return syncStepLabel(sync.progress);
       case 'error':
         return 'Error';
       case 'offline':

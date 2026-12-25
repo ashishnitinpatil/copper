@@ -18,7 +18,7 @@ export function CatchUpNotice() {
   const days = Math.floor((Date.now() - new Date(lastSyncAt).getTime()) / DAY_MS);
   if (!(days >= AWAY_DAYS)) return null;
 
-  const sized = !!progress && (progress.stage === 'apply' || progress.stage === 'download') && progress.total > 0;
+  const sized = !!progress && progress.stage !== 'prepare' && progress.stage !== 'finish' && progress.total > 0;
   const pct = sized ? Math.min(100, Math.round((progress!.done / progress!.total) * 100)) : 0;
   // The same words as the chip beside the app name (ActivityBar's SyncChip).
   const step = !progress
@@ -28,7 +28,7 @@ export function CatchUpNotice() {
         download: sized ? `Downloading — ${pct}%` : 'Downloading…',
         apply: `Bringing in changes — ${pct}%`,
         finish: 'Finishing up…',
-        upload: 'Sending this device’s changes…',
+        upload: sized ? `Saving to Google Drive — ${pct}%` : 'Saving to Google Drive…',
       }[progress.stage];
 
   return (

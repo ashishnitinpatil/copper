@@ -14,6 +14,23 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
+    date: '25 December 2026',
+    groups: [
+      {
+        title: 'Fixes',
+        items: [
+          'On phones, tapping a “?” (like the one beside Total balance) shows its tip on screen again, just above the menu.',
+        ],
+      },
+      {
+        title: 'Sync',
+        items: [
+          'Saving your book to Google Drive now shows a percentage as it goes, just like downloading does. You’ll see it in Settings → Sync & sharing, and on the screen where you join a shared book.',
+        ],
+      },
+    ],
+  },
+  {
     date: '20 December 2026',
     groups: [
       {

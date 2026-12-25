@@ -33,6 +33,10 @@ class DriveError extends Error {
   }
 }
 
+// How a failed request reads, whichever way it was sent (driveFetch or an upload).
+const httpError = (status: number, body: string) => new DriveError(`Drive ${status}: ${body.slice(0, 200)}`, status);
+const timeoutError = () => new DOMException('Google Drive didn’t answer in time.', 'TimeoutError');
+
 // A request that never answers (a phone moving between Wi-Fi and mobile data,
 // say) would hold a sync, and every sync after it, on "Syncing" for good. Give
 // up instead; the sync tries again shortly. The book itself (a few MB, up or
@@ -44,10 +48,11 @@ async function driveFetch(token: string, path: string, init: RequestInit = {}): 
   const url = path.startsWith('http') ? path : `${DRIVE_API}${path}`;
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${token}`);
-  const transfer = url.startsWith(DRIVE_UPLOAD) || url.includes('alt=media');
+  // The book coming down (it goes up through uploadWithProgress).
+  const transfer = url.includes('alt=media');
   const abort = new AbortController();
   const timer = setTimeout(
-    () => abort.abort(new DOMException('Google Drive didn’t answer in time.', 'TimeoutError')),
+    () => abort.abort(timeoutError()),
     transfer ? TRANSFER_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
   );
   // Covers reading the body too: downloadBytes streams it after this returns.
@@ -62,9 +67,46 @@ async function driveFetch(token: string, path: string, init: RequestInit = {}): 
   if (!transfer) clearTimeout(timer);
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new DriveError(`Drive ${res.status}: ${body.slice(0, 200)}`, res.status);
+    throw httpError(res.status, body);
   }
   return res;
+}
+
+/**
+ * Sends the book up and says how far along it is: fetch can't report upload
+ * progress, XMLHttpRequest can. Fails the way driveFetch does (DriveError, a
+ * network TypeError, a TimeoutError), so sync retries it the same way.
+ */
+function uploadWithProgress(
+  token: string,
+  method: string,
+  url: string,
+  contentType: string,
+  body: Blob | Uint8Array,
+  onProgress?: (done: number, total: number) => void,
+): Promise<DriveFile> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url);
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.setRequestHeader('Content-Type', contentType);
+    xhr.timeout = TRANSFER_TIMEOUT_MS;
+    // At most 99% until Drive answers: the last byte leaves well before it does,
+    // and a full bar that then sits there reads as stuck.
+    if (onProgress) {
+      xhr.upload.onprogress = (e) => {
+        const total = e.lengthComputable ? e.total : 0;
+        onProgress(total ? Math.min(e.loaded, Math.floor(total * 0.99)) : e.loaded, total);
+      };
+    }
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText) as DriveFile);
+      else reject(httpError(xhr.status, xhr.responseText));
+    };
+    xhr.onerror = () => reject(new TypeError('network error'));
+    xhr.ontimeout = () => reject(timeoutError());
+    xhr.send(body as XMLHttpRequestBodyInit);
+  });
 }
 
 function q(s: string): string {
@@ -163,6 +205,8 @@ export async function createBinaryFile(
   name: string,
   mimeType: string,
   bytes: Uint8Array,
+  /** Bytes sent so far, and how many in all. */
+  onProgress?: (done: number, total: number) => void,
 ): Promise<DriveFile> {
   const boundary = `-------copper-${Math.random().toString(36).slice(2)}`;
   const metadata = { name, parents: [folderId], mimeType };
@@ -172,16 +216,14 @@ export async function createBinaryFile(
     bytes as BlobPart,
     `\r\n--${boundary}--`,
   ]);
-  const res = await driveFetch(
+  return uploadWithProgress(
     token,
+    'POST',
     `${DRIVE_UPLOAD}/files?uploadType=multipart&fields=${META_FIELDS}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
-      body,
-    },
+    `multipart/related; boundary=${boundary}`,
+    body,
+    onProgress,
   );
-  return (await res.json()) as DriveFile;
 }
 
 // Replace a file's content in place — same id, so a partner's grant keeps working.
@@ -190,13 +232,17 @@ export async function updateBinaryFile(
   fileId: string,
   mimeType: string,
   bytes: Uint8Array,
+  /** Bytes sent so far, and how many in all. */
+  onProgress?: (done: number, total: number) => void,
 ): Promise<DriveFile> {
-  const res = await driveFetch(
+  return uploadWithProgress(
     token,
+    'PATCH',
     `${DRIVE_UPLOAD}/files/${fileId}?uploadType=media&fields=${META_FIELDS}`,
-    { method: 'PATCH', headers: { 'Content-Type': mimeType }, body: bytes as BodyInit },
+    mimeType,
+    bytes,
+    onProgress,
   );
-  return (await res.json()) as DriveFile;
 }
 
 export async function downloadBytes(
