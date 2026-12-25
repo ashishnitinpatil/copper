@@ -27,17 +27,22 @@ interface Row {
 // A long period can hold thousands; the biggest are what's asked for.
 const SHOWN = 100;
 
-/** A category's expenses in a period, the biggest first, from a spending chart. */
+/** A category's expenses (or income) in a period, the biggest first, from a chart. */
 export function CategoryEntries({
   category,
   from,
   to,
   onClose,
+  kind = 'expense',
+  accountId = '',
 }: {
   category: PickedCategory | null;
   from: string;
   to: string;
   onClose: () => void;
+  kind?: 'expense' | 'income';
+  /** Only this account's entries; '' is every account. */
+  accountId?: string;
 }) {
   const { defaultCurrency: currency, fxRates } = useAppSettings();
   const entries = useQuery<Row[]>(
@@ -47,12 +52,13 @@ export function CategoryEntries({
           ? db.execO<Row>(
               `SELECT t.id, t.occurred_on, t.amount_minor, t.note, a.name AS account_name, a.currency
                FROM transactions t JOIN accounts a ON a.id = t.account_id
-               WHERE t.kind = 'expense' AND t.occurred_on >= ? AND t.occurred_on <= ?
-                 AND ${category.id ? 't.category_id = ?' : 't.category_id IS NULL'}`,
-              category.id ? [from, to, category.id] : [from, to],
+               WHERE t.kind = ? AND t.occurred_on >= ? AND t.occurred_on <= ?
+                 AND ${category.id ? 't.category_id = ?' : 't.category_id IS NULL'}
+                 ${accountId ? "AND t.account_id = ? AND (a.starts_on = '' OR t.occurred_on >= a.starts_on)" : ''}`,
+              [kind, from, to, ...(category.id ? [category.id] : []), ...(accountId ? [accountId] : [])],
             )
           : Promise.resolve([]),
-      [category, from, to],
+      [category, from, to, kind, accountId],
     ),
     { deps: ['transactions', 'accounts'] },
   );
@@ -64,7 +70,8 @@ export function CategoryEntries({
   const inTransactions = (on?: string) =>
     `/transactions?${new URLSearchParams({
       ...(category?.id ? { category: category.id } : {}),
-      type: 'expense',
+      ...(accountId ? { account: accountId } : {}),
+      type: kind,
       ...(on ?? from ? { from: on ?? from } : {}),
       to: on ?? to,
     })}`;

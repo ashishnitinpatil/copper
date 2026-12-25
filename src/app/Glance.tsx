@@ -355,7 +355,7 @@ export function Glance() {
   );
 }
 
-function Figure({
+export function Figure({
   label,
   minor,
   currency,

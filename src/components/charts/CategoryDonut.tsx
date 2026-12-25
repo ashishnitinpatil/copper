@@ -13,6 +13,10 @@ interface Props {
   currency: string;
   activeId: string | null;
   onActiveChange: (id: string | null) => void;
+  /** What the chart shows, for screen readers. */
+  label?: string;
+  /** The word over the total in the middle. */
+  totalLabel?: string;
 }
 
 const R = 70;
@@ -28,14 +32,14 @@ function fitHole(text: string): string {
 }
 
 /** Spending share by category; the hole shows the total, or the slice you point at. */
-export function CategoryDonut({ slices, total, currency, activeId, onActiveChange }: Props) {
+export function CategoryDonut({ slices, total, currency, activeId, onActiveChange, label = 'Spending by category', totalLabel = 'Spent' }: Props) {
   const active = slices.find((s) => s.id === activeId) ?? null;
   const amount = formatMoney(active ? active.value : total, currency);
   let offset = 0;
 
   return (
     <div className="relative mx-auto aspect-square w-full max-w-[15rem] [container-type:inline-size]">
-      <svg viewBox="0 0 180 180" className="h-full w-full -rotate-90" role="img" aria-label="Spending by category">
+      <svg viewBox="0 0 180 180" className="h-full w-full -rotate-90" role="img" aria-label={label}>
         <circle cx={90} cy={90} r={R} fill="none" strokeWidth={STROKE} className="stroke-slate-800" />
         {slices.map((s) => {
           const len = total > 0 ? (s.value / total) * C : 0;
@@ -63,7 +67,7 @@ export function CategoryDonut({ slices, total, currency, activeId, onActiveChang
         })}
       </svg>
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-[22%] text-center">
-        <span className="max-w-full truncate text-xs text-slate-400">{active ? active.label : 'Spent'}</span>
+        <span className="max-w-full truncate text-xs text-slate-400">{active ? active.label : totalLabel}</span>
         <span
           className="whitespace-nowrap font-display font-semibold tabular-nums text-slate-50"
           style={{ fontSize: fitHole(amount) }}

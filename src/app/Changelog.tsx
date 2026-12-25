@@ -14,6 +14,19 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
+    date: '26 December 2026',
+    groups: [
+      {
+        title: 'Reports',
+        items: [
+          'Reports now opens with what you spent and earned in the period, the difference, and how your spending compares with the period before. No need to press Compare for that.',
+          'Switch By category between Spending and Income to see where your money comes from, not just where it goes.',
+          'Pick one account to see it like a statement: money in, money out and the difference, including money moved to and from your other accounts. The categories and Monthly trend then show that account only.',
+        ],
+      },
+    ],
+  },
+  {
     date: '25 December 2026',
     groups: [
       {

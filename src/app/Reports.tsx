@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageShell } from './PageShell';
 import { Card, EmptyState, LoadingRows } from '@/components/ui/Card';
 import { InfoHint } from '@/components/ui/InfoHint';
@@ -19,7 +19,12 @@ import { CashflowTrendChart } from '@/components/charts/CashflowTrendChart';
 import { CategoryDonut, type DonutSlice } from '@/components/charts/CategoryDonut';
 import { CategoryCoin } from '@/components/ui/CategoryCoin';
 import { DateField } from '@/components/ui/DateField';
+import { Combobox } from '@/components/ui/Combobox';
+import { accountOptions } from '@/components/accountOptions';
+import { getAccountFlows, listAccounts } from '@/db/queries/accounts';
+import { Figure } from './Glance';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 
 interface CategorySpend {
   category_id: string;
@@ -38,6 +43,7 @@ interface MonthlyRow {
 // Raw rows are grouped by account currency so the component can convert each
 // slice into the default currency before summing (see lib/fx).
 interface CategorySpendRow {
+  kind: Side;
   category_id: string;
   category_name: string;
   category_icon: string | null;
@@ -54,6 +60,8 @@ interface MonthlyRowRaw {
 }
 
 type ReportTab = 'category' | 'monthly';
+/** Which side By category breaks down. */
+type Side = 'expense' | 'income';
 type PeriodChoice = PeriodUnit | 'custom';
 
 const PERIOD_CHOICES: { id: PeriodChoice; label: string }[] = [
@@ -63,15 +71,23 @@ const PERIOD_CHOICES: { id: PeriodChoice; label: string }[] = [
   { id: 'custom', label: 'Custom dates' },
 ];
 
-// Uncategorized spend is its own row, so the total is everything spent.
-const CATEGORY_SPEND_SQL = `SELECT COALESCE(c.id, '') AS category_id, COALESCE(c.name, 'Uncategorized') AS category_name,
+// Spending and income by category. Uncategorized is its own row, so the
+// totals are everything spent and earned. One account counts from its start
+// date, as its balance does.
+const categorySql = (oneAccount: boolean) => `SELECT t.kind AS kind, COALESCE(c.id, '') AS category_id,
+          COALESCE(c.name, 'Uncategorized') AS category_name,
           c.icon AS category_icon, c.color AS category_color,
           a.currency AS currency, SUM(ABS(t.amount_minor)) AS total
    FROM transactions t
    LEFT JOIN categories c ON c.id = t.category_id
    JOIN accounts a ON a.id = t.account_id
-   WHERE t.kind = 'expense' AND t.occurred_on >= ? AND t.occurred_on <= ?
-   GROUP BY c.id, a.currency`;
+   WHERE t.kind IN ('expense', 'income') AND t.occurred_on >= ? AND t.occurred_on <= ?
+     ${oneAccount ? "AND t.account_id = ? AND (a.starts_on = '' OR t.occurred_on >= a.starts_on)" : ''}
+   GROUP BY t.kind, c.id, a.currency`;
+
+function categoryRows(db: DB, span: Span, accountId: string) {
+  return db.execO<CategorySpendRow>(categorySql(!!accountId), [span.from, span.to, ...(accountId ? [accountId] : [])]);
+}
 
 // The donut shows the biggest categories; the rest share one grey slice.
 const DONUT_SLICES = 7;
@@ -87,7 +103,38 @@ export function Reports() {
   const [activeSlice, setActiveSlice] = useState<string | null>(null);
   const [picked, setPicked] = useState<PickedCategory | null>(null);
   const [showUpcoming, setShowUpcoming] = useState(false);
-  const { defaultCurrency: currency, fxRates } = useAppSettings();
+  // The account and side are kept in the address, so they're still picked
+  // after going back from an entry.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const accountId = searchParams.get('account') ?? '';
+  const side: Side = searchParams.get('side') === 'income' ? 'income' : 'expense';
+  const setParam = useCallback(
+    (key: string, value: string) =>
+      setSearchParams(
+        (p) => {
+          const next = new URLSearchParams(p);
+          if (value) next.set(key, value);
+          else next.delete(key);
+          return next;
+        },
+        { replace: true },
+      ),
+    [setSearchParams],
+  );
+  const { defaultCurrency, fxRates } = useAppSettings();
+  // Archived ones too, so an account picked before it was archived still reads right.
+  const accountsQuery = useQuery(useCallback((db: DB) => listAccounts(db, true), []), { deps: ['accounts'] });
+  const account = accountId ? (accountsQuery.data ?? []).find((a) => a.id === accountId) : undefined;
+  // A deleted account (an old link) falls back to all accounts.
+  useEffect(() => {
+    if (accountId && accountsQuery.data && !account) setParam('account', '');
+  }, [accountId, accountsQuery.data, account, setParam]);
+  const pickerAccounts = useMemo(
+    () => (accountsQuery.data ?? []).filter((a) => !a.archived_at || a.id === accountId),
+    [accountsQuery.data, accountId],
+  );
+  // One account reads like its statement, in its own currency.
+  const currency = account?.currency ?? defaultCurrency;
 
   const spans = useMemo(
     () =>
@@ -99,18 +146,29 @@ export function Reports() {
   const { from, to } = spans.current;
   const before = spans.previous;
 
-  const catSpend = useQuery<CategorySpendRow[]>(
-    useCallback((db: DB) => db.execO<CategorySpendRow>(CATEGORY_SPEND_SQL, [from, to]), [from, to]),
-    { deps: ['transactions', 'categories', 'accounts'] },
-  );
-  const prevSpend = useQuery<CategorySpendRow[]>(
+  // Each result says what it was read for. A query keeps its last result
+  // while re-reading, so after a switch the old figures count as loading.
+  const readFor = `${accountId}|${from}|${to}|${before.from}|${before.to}`;
+  const tagged = useQuery(
     useCallback(
-      (db: DB) =>
-        compare ? db.execO<CategorySpendRow>(CATEGORY_SPEND_SQL, [before.from, before.to]) : Promise.resolve([]),
-      [compare, before.from, before.to],
+      async (db: DB) => ({
+        readFor,
+        current: await categoryRows(db, { from, to }, accountId),
+        // Always read: the summary compares with the period before.
+        previous: await categoryRows(db, before, accountId),
+        // One account: everything in and out, transfers too, like a statement.
+        flows: accountId ? await getAccountFlows(db, accountId, { dateFrom: from, dateTo: to }) : null,
+        prevFlows: accountId ? await getAccountFlows(db, accountId, { dateFrom: before.from, dateTo: before.to }) : null,
+      }),
+      [readFor, from, to, before, accountId],
     ),
     { deps: ['transactions', 'categories', 'accounts'] },
   );
+  const fresh = tagged.data?.readFor === readFor && (!accountId || !!account) ? tagged.data : null;
+  const catSpend = { data: fresh?.current ?? null };
+  const prevSpend = { data: fresh?.previous ?? null };
+  const flows = { data: fresh?.flows ?? null };
+  const prevFlows = fresh?.prevFlows ?? null;
 
   const choosePeriod = (next: PeriodChoice) => {
     if (next === 'custom') setRange({ from, to });
@@ -118,27 +176,48 @@ export function Reports() {
     setUnit(next);
   };
 
-  const monthlyData = useQuery<MonthlyRowRaw[]>(
+  const monthlyTagged = useQuery(
     useCallback(
-      (db: DB) =>
-        db.execO<MonthlyRowRaw>(
-          `SELECT substr(t.occurred_on, 1, 7) AS month, t.kind AS kind,
+      async (db: DB) => ({
+        accountId,
+        rows: await db.execO<MonthlyRowRaw>(
+          // One account counts every entry, transfers too: money out is 'expense', in is 'income'.
+          `SELECT substr(t.occurred_on, 1, 7) AS month,
+                  ${accountId ? "CASE WHEN t.amount_minor < 0 THEN 'expense' ELSE 'income' END" : 't.kind'} AS kind,
                   a.currency AS currency, SUM(ABS(t.amount_minor)) AS total
            FROM transactions t
            JOIN accounts a ON a.id = t.account_id
-           WHERE t.kind IN ('expense', 'income')
+           WHERE ${accountId ? "t.account_id = ? AND (a.starts_on = '' OR t.occurred_on >= a.starts_on)" : "t.kind IN ('expense', 'income')"}
              -- This month only up to today; later months are shown as upcoming.
              AND (t.occurred_on <= ? OR substr(t.occurred_on, 1, 7) > substr(?, 1, 7))
-           GROUP BY month, t.kind, a.currency`,
-          [today, today],
+           GROUP BY month, kind, a.currency`,
+          [...(accountId ? [accountId] : []), today, today],
         ),
-      [today],
+      }),
+      [today, accountId],
     ),
     { deps: ['transactions', 'accounts'] },
   );
+  const monthlyData = {
+    data: monthlyTagged.data?.accountId === accountId && (!accountId || !!account) ? monthlyTagged.data.rows : null,
+  };
 
-  const categories = useMemo(() => byCategory(catSpend.data ?? [], currency, fxRates), [catSpend.data, currency, fxRates]);
-  const previous = useMemo(() => byCategory(prevSpend.data ?? [], currency, fxRates), [prevSpend.data, currency, fxRates]);
+  const toShown = useCallback(
+    (minor: number, from: string) => convert(minor, from, currency, defaultCurrency, fxRates),
+    [currency, defaultCurrency, fxRates],
+  );
+  const categories = useMemo(() => byCategory(catSpend.data ?? [], side, toShown), [catSpend.data, side, toShown]);
+  const previous = useMemo(() => byCategory(prevSpend.data ?? [], side, toShown), [prevSpend.data, side, toShown]);
+  // Spent and earned across both sides, for the summary.
+  const sums = useMemo(() => {
+    const total = (rows: CategorySpendRow[] | null, kind: Side) =>
+      (rows ?? []).reduce((s, r) => (r.kind === kind ? s + toShown(r.total, r.currency) : s), 0);
+    return {
+      spent: total(catSpend.data, 'expense'),
+      earned: total(catSpend.data, 'income'),
+      prevSpent: total(prevSpend.data, 'expense'),
+    };
+  }, [catSpend.data, prevSpend.data, toShown]);
   const prevById = useMemo(() => new Map(previous.map((c) => [c.category_id, c.total])), [previous]);
   // Categories spent on before but not now still belong in a comparison.
   const listed = useMemo(
@@ -153,13 +232,13 @@ export function Reports() {
     const map = new Map<string, MonthlyRow>();
     for (const r of monthlyData.data ?? []) {
       const ex = map.get(r.month) ?? { month: r.month, expenses: 0, income: 0 };
-      const conv = convert(r.total, r.currency, currency, currency, fxRates);
+      const conv = toShown(r.total, r.currency);
       if (r.kind === 'expense') ex.expenses += conv;
       else ex.income += conv;
       map.set(r.month, ex);
     }
     return Array.from(map.values()).sort((a, b) => (a.month < b.month ? 1 : -1));
-  }, [monthlyData.data, currency, fxRates]);
+  }, [monthlyData.data, toShown]);
 
   // Months after this one only hold scheduled entries (future EMIs, recurring),
   // so they stay folded away unless asked for.
@@ -173,7 +252,6 @@ export function Reports() {
   const tableMonths = showUpcoming ? [...upcomingMonths, ...pastMonths] : pastMonths;
 
   const grandTotal = categories.reduce((s, c) => s + c.total, 0);
-  const prevTotal = previous.reduce((s, c) => s + c.total, 0);
   const label = unit === 'custom' ? null : periodLabel(unit, start);
   const beforeLabel =
     unit === 'custom'
@@ -206,8 +284,9 @@ export function Reports() {
   const sliceOf = (categoryId: string) => (slices.some((s) => s.id === categoryId) ? categoryId : 'rest');
 
   return (
-    <PageShell title="Reports" subtitle="Spending breakdowns and monthly trends">
-      <div className="flex gap-1 rounded-lg bg-slate-900 p-1 sm:w-fit">
+    <PageShell title="Reports" subtitle="Spending, income and monthly trends">
+      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex w-full gap-1 rounded-lg bg-slate-900 p-1 sm:w-fit">
         {(['category', 'monthly'] as ReportTab[]).map((t) => (
           <button
             key={t}
@@ -220,6 +299,19 @@ export function Reports() {
             {t === 'category' ? 'By category' : 'Monthly trend'}
           </button>
         ))}
+      </div>
+        <Combobox
+          ariaLabel="Account"
+          value={accountId}
+          onChange={(v) => {
+            setParam('account', v);
+            setPicked(null);
+            setActiveSlice(null);
+          }}
+          emptyOption={{ value: '', label: 'All accounts' }}
+          options={accountOptions(pickerAccounts)}
+          className="w-full sm:ml-auto sm:w-64"
+        />
       </div>
 
       {tab === 'category' && (
@@ -279,20 +371,89 @@ export function Reports() {
             </button>
           </div>
 
-          {catSpend.data === null ? (
-            <LoadingRows label="Loading spending…" />
-          ) : categories.length === 0 ? (
+          {catSpend.data === null || (accountId && flows.data === null) ? (
+            <LoadingRows label="Loading…" />
+          ) : (
+            <>
+            <Card>
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-sm font-semibold text-slate-300">{account ? account.name : 'At a glance'}</h3>
+                {account && (
+                  <InfoHint label="What these count" title="Money in and out">
+                    Everything on this account, transfers too, like its statement. The categories below
+                    count only spending and income.
+                  </InfoHint>
+                )}
+              </div>
+              <dl className="mt-3 grid grid-cols-3 gap-3">
+                {account && flows.data ? (
+                  <>
+                    <Figure label="Money out" minor={flows.data.out} currency={currency} className="text-clay-400" />
+                    <Figure label="Money in" minor={flows.data.in} currency={currency} className="text-mint-400" />
+                    <Figure
+                      label="Net"
+                      minor={flows.data.in - flows.data.out}
+                      currency={currency}
+                      signed
+                      className={flows.data.in < flows.data.out ? 'text-clay-400' : 'text-slate-50'}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Figure label="Spent" minor={sums.spent} currency={currency} className="text-clay-400" />
+                    <Figure label="Earned" minor={sums.earned} currency={currency} className="text-mint-400" />
+                    <Figure
+                      label="Net"
+                      minor={sums.earned - sums.spent}
+                      currency={currency}
+                      signed
+                      className={sums.earned < sums.spent ? 'text-clay-400' : 'text-slate-50'}
+                    />
+                  </>
+                )}
+              </dl>
+              {prevSpend.data && (
+                <p className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-slate-400">
+                  <span>
+                    {account && flows.data && prevFlows ? (
+                      <ChangeSentence verb="Money out" now={flows.data.out} before={prevFlows.out} currency={currency} beforeLabel={beforeLabel} />
+                    ) : (
+                      <ChangeSentence verb="Spent" now={sums.spent} before={sums.prevSpent} currency={currency} beforeLabel={beforeLabel} />
+                    )}
+                  </span>
+                  <ConvertedMark currencies={(catSpend.data ?? []).map((r) => r.currency)} target={currency} />
+                </p>
+              )}
+            </Card>
+            <div className="flex gap-1 rounded-lg bg-slate-900 p-1 w-fit" role="group" aria-label="Break down">
+              {(['expense', 'income'] as Side[]).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={side === k}
+                  onClick={() => {
+                    setParam('side', k === 'income' ? 'income' : '');
+                    setActiveSlice(null);
+                  }}
+                  className={`rounded-md px-3 py-1 text-xs font-medium transition ${
+                    side === k ? 'bg-slate-700 text-slate-50' : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {k === 'expense' ? 'Spending' : 'Income'}
+                </button>
+              ))}
+            </div>
+            {categories.length === 0 ? (
             <EmptyState
-              title={label ? `No spending in ${label}` : 'No spending in these dates'}
-              description="Add an expense and you'll see where your money goes, category by category."
+              title={`No ${side === 'expense' ? 'spending' : 'income'} in ${label ?? 'these dates'}`}
+              description={
+                side === 'expense'
+                  ? "Add an expense and you'll see where your money goes, category by category."
+                  : "Add income and you'll see where your money comes from, category by category."
+              }
             />
           ) : (
             <Card>
-              {compare && prevSpend.data && (
-                <p className="mb-4 text-sm text-slate-300">
-                  <ChangeSentence now={grandTotal} before={prevTotal} currency={currency} beforeLabel={beforeLabel} />
-                </p>
-              )}
               <div className="grid items-start gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
                 {/* Stays in view beside a long category list. */}
                 <div className="space-y-2 md:sticky md:top-6">
@@ -302,13 +463,15 @@ export function Reports() {
                     currency={currency}
                     activeId={activeSlice}
                     onActiveChange={setActiveSlice}
+                    label={side === 'expense' ? 'Spending by category' : 'Income by category'}
+                    totalLabel={side === 'expense' ? 'Spent' : 'Earned'}
                   />
                   <p className="flex items-center justify-center gap-1.5 text-xs text-slate-500">
-                    <ConvertedMark currencies={(catSpend.data ?? []).map((r) => r.currency)} target={currency} />
-                    Expenses only
-                    <InfoHint label="What the total counts" title="Expenses only">
-                      This adds up spending by category — income and transfers between
-                      your accounts aren’t included.
+                    {side === 'expense' ? 'Expenses only' : 'Income only'}
+                    <InfoHint label="What the total counts" title={side === 'expense' ? 'Expenses only' : 'Income only'}>
+                      {side === 'expense'
+                        ? 'This adds up spending by category. Income and transfers between your accounts aren’t included.'
+                        : 'This adds up income by category. Spending and transfers between your accounts aren’t included.'}
                     </InfoHint>
                   </p>
                 </div>
@@ -343,7 +506,7 @@ export function Reports() {
                               <span className="w-10 text-right text-xs tabular-nums text-slate-500">{pct > 0 && pct < 1 ? "<1" : pct.toFixed(0)}%</span>
                             </div>
                             {compare && prevSpend.data && (
-                              <RowChange now={c.total} before={prevById.get(c.category_id) ?? 0} currency={currency} />
+                              <RowChange side={side} now={c.total} before={prevById.get(c.category_id) ?? 0} currency={currency} />
                             )}
                           </div>
                         </button>
@@ -354,6 +517,8 @@ export function Reports() {
               </div>
             </Card>
           )}
+            </>
+          )}
         </>
       )}
 
@@ -362,7 +527,10 @@ export function Reports() {
           {monthlyData.data === null ? (
             <LoadingRows label="Loading months…" />
           ) : pastMonths.length === 0 && upcomingMonths.length === 0 ? (
-            <EmptyState title="Nothing to chart yet" description="Once you've added some expenses and income, you'll see how each month compares." />
+            <EmptyState
+              title="Nothing to chart yet"
+              description={account ? 'Nothing has gone in or out of this account yet.' : "Once you've added some expenses and income, you'll see how each month compares."}
+            />
           ) : (
             <>
             <Card>
@@ -372,6 +540,7 @@ export function Reports() {
                 chronological
                 projectedFromIndex={showUpcoming ? Math.min(pastMonths.length, 12) : undefined}
                 projection="scheduled"
+                labels={account ? { income: 'Money in', expenses: 'Money out' } : undefined}
               />
             </Card>
             {upcomingMonths.length > 0 && (
@@ -400,8 +569,8 @@ export function Reports() {
                 <thead>
                   <tr className="border-b border-slate-800">
                     <th className="py-2 text-xs font-semibold uppercase text-slate-400">Month</th>
-                    <th className="py-2 text-right text-xs font-semibold uppercase text-clay-400">Expenses</th>
-                    <th className="py-2 text-right text-xs font-semibold uppercase text-mint-400">Income</th>
+                    <th className="py-2 text-right text-xs font-semibold uppercase text-clay-400">{account ? 'Money out' : 'Expenses'}</th>
+                    <th className="py-2 text-right text-xs font-semibold uppercase text-mint-400">{account ? 'Money in' : 'Income'}</th>
                     <th className="py-2 text-right text-xs font-semibold uppercase text-slate-400">Net</th>
                   </tr>
                 </thead>
@@ -440,14 +609,15 @@ export function Reports() {
           )}
         </>
       )}
-      <CategoryEntries category={picked} from={from} to={to} onClose={() => setPicked(null)} />
+      <CategoryEntries category={picked} from={from} to={to} kind={side} accountId={accountId} onClose={() => setPicked(null)} />
     </PageShell>
   );
 }
 
-function byCategory(rows: CategorySpendRow[], currency: string, fxRates: Parameters<typeof convert>[4]): CategorySpend[] {
+function byCategory(rows: CategorySpendRow[], side: Side, toShown: (minor: number, from: string) => number): CategorySpend[] {
   const map = new Map<string, CategorySpend>();
   for (const r of rows) {
+    if (r.kind !== side) continue;
     const ex = map.get(r.category_id) ?? {
       category_id: r.category_id,
       category_name: r.category_name,
@@ -455,7 +625,7 @@ function byCategory(rows: CategorySpendRow[], currency: string, fxRates: Paramet
       category_color: r.category_color,
       total: 0,
     };
-    ex.total += convert(r.total, r.currency, currency, currency, fxRates);
+    ex.total += toShown(r.total, r.currency);
     map.set(r.category_id, ex);
   }
   return Array.from(map.values()).sort((a, b) => b.total - a.total);
@@ -498,20 +668,25 @@ function PeriodStepper({
   );
 }
 
-// Within 1% counts as the same; spending less is the good direction.
+// Within 1% counts as the same.
 function change(now: number, before: number) {
   const diff = now - before;
   if (before === 0) return { diff, pct: null, same: now === 0 };
   return { diff, pct: Math.round((Math.abs(diff) / before) * 100), same: Math.abs(diff) < before * 0.01 };
 }
 
-function ChangeSentence({ now, before, currency, beforeLabel }: { now: number; before: number; currency: string; beforeLabel: string }) {
+// Spending less, or earning more, is the good direction.
+const isGood = (side: Side, diff: number) => (side === 'expense' ? diff < 0 : diff > 0);
+
+// Less going out is the good direction.
+function ChangeSentence({ verb, now, before, currency, beforeLabel }: { verb: 'Spent' | 'Money out'; now: number; before: number; currency: string; beforeLabel: string }) {
   const { diff, pct, same } = change(now, before);
-  if (before === 0) return <>Nothing was spent in {beforeLabel}.</>;
-  if (same) return <>About the same as {beforeLabel} ({formatMoney(before, currency)}).</>;
+  if (before === 0) return <>{verb === 'Spent' ? 'Nothing spent' : 'No money out'} in {beforeLabel}.</>;
+  if (same) return <>{verb} about the same as {beforeLabel} ({formatMoney(before, currency)}).</>;
   return (
     <>
-      <span className={diff < 0 ? 'text-success' : 'text-danger'}>
+      {verb}{' '}
+      <span className={isGood('expense', diff) ? 'text-success' : 'text-danger'}>
         {formatMoney(Math.abs(diff), currency)} {diff < 0 ? 'less' : 'more'} ({pct}%)
       </span>{' '}
       than {beforeLabel} ({formatMoney(before, currency)}).
@@ -519,7 +694,7 @@ function ChangeSentence({ now, before, currency, beforeLabel }: { now: number; b
   );
 }
 
-function RowChange({ now, before, currency }: { now: number; before: number; currency: string }) {
+function RowChange({ side, now, before, currency }: { side: Side; now: number; before: number; currency: string }) {
   const { diff, pct, same } = change(now, before);
   return (
     <p className="mt-0.5 text-xs text-slate-500">
@@ -529,7 +704,7 @@ function RowChange({ now, before, currency }: { now: number; before: number; cur
         <>
           {formatMoney(before, currency)} before
           {!same && (
-            <span className={diff < 0 ? 'text-success' : 'text-danger'}>
+            <span className={isGood(side, diff) ? 'text-success' : 'text-danger'}>
               {' · '}
               {pct}% {diff < 0 ? 'less' : 'more'}
             </span>

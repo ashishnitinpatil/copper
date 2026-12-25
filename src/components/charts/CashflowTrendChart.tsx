@@ -22,6 +22,8 @@ interface Props {
   projectedFromIndex?: number;
   /** What the faded months are: an average-based guess, or entries already scheduled. */
   projection?: 'average' | 'scheduled';
+  /** Legend names; one account's report shows money in and out. */
+  labels?: { income: string; expenses: string };
 }
 
 const VB_W = 720;
@@ -47,6 +49,7 @@ export function CashflowTrendChart({
   chronological = false,
   projectedFromIndex,
   projection = 'average',
+  labels = { income: 'Income', expenses: 'Expense' },
 }: Props) {
   const series = chronological ? data : data.slice(0, months).reverse();
   const hasProjection = projectedFromIndex !== undefined && projectedFromIndex < series.length;
@@ -100,11 +103,11 @@ export function CashflowTrendChart({
         <div className="flex gap-4 text-xs">
           <span className="flex items-center gap-1.5 text-slate-400">
             <span className="h-2.5 w-2.5 rounded-sm bg-mint-400" />
-            Income <span className="tabular-nums text-slate-300">{formatMoney(sel.income, currency)}</span>
+            {labels.income} <span className="tabular-nums text-slate-300">{formatMoney(sel.income, currency)}</span>
           </span>
           <span className="flex items-center gap-1.5 text-slate-400">
             <span className="h-2.5 w-2.5 rounded-sm bg-clay-400" />
-            Expense <span className="tabular-nums text-slate-300">{formatMoney(sel.expenses, currency)}</span>
+            {labels.expenses} <span className="tabular-nums text-slate-300">{formatMoney(sel.expenses, currency)}</span>
           </span>
         </div>
       </div>
