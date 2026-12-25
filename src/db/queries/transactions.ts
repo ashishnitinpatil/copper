@@ -118,6 +118,44 @@ export interface TransactionFilter {
   search?: string;
   limit?: number;
   offset?: number;
+  /**
+   * Largest first instead of newest: what one minor unit of each currency is
+   * worth in the main one, so amounts in different currencies compare fairly.
+   * A currency left out counts one for one.
+   */
+  byAmount?: Record<string, number>;
+}
+
+// Largest first across every account leaves transfers out: they move your own
+// money, they aren't money in or out. For one account they are, so they stay
+// (and asking for transfers shows them).
+const hidesTransfers = (f: TransactionFilter) => !!f.byAmount && !f.accountId && f.kind !== 'transfer';
+
+// Whether a loan payment's parts (interest, insurance, fees) are listed inside
+// it: when its paying leg is listed too. Then they're read with it, so a page
+// counts the payment once and (largest first) it ranks by all it cost.
+const foldsParts = (f: TransactionFilter) => !f.categoryId && !f.kind && !f.tagId && !hidesTransfers(f);
+const NOT_A_LISTED_PART = `NOT (t.payment_of IS NOT NULL AND EXISTS (SELECT 1 FROM transactions l WHERE l.id = t.payment_of))`;
+
+// ORDER BY for TransactionFilter.byAmount: the entry's size in the main currency.
+function amountOrder(weights: Record<string, number>, withParts: boolean, params: (string | number)[]): string {
+  const cases = Object.entries(weights).map(([currency, w]) => {
+    params.push(currency, w);
+    return 'WHEN ? THEN ?';
+  });
+  const weight = cases.length ? `(CASE a.currency ${cases.join(' ')} ELSE 1 END)` : '1';
+  const amount = withParts
+    ? 't.amount_minor + COALESCE((SELECT SUM(x.amount_minor) FROM transactions x WHERE x.payment_of = t.id), 0)'
+    : 't.amount_minor';
+  return `ABS(${amount}) * ${weight} DESC, t.occurred_on DESC, t.created_at DESC`;
+}
+
+/** The same order, for rows already read and folded (search ranks in JS). */
+function byWeightedAmount(weights: Record<string, number>) {
+  const size = (t: TransactionWithMeta) =>
+    Math.abs(t.amount_minor + (t.interest_minor ?? 0)) * (weights[t.account_currency] ?? 1);
+  return (x: TransactionWithMeta, y: TransactionWithMeta) =>
+    size(y) - size(x) || y.occurred_on.localeCompare(x.occurred_on);
 }
 
 // A just-written entry, read inside the write, for its Activity line.
@@ -326,6 +364,9 @@ export async function listTransactions(
     params.push(filter.dateTo);
   }
   if (!showsBothLegs(filter)) where.push(ONE_ROW_PER_TRANSFER);
+  if (hidesTransfers(filter)) where.push("t.kind != 'transfer'");
+  const withParts = foldsParts(filter);
+  if (withParts) where.push(NOT_A_LISTED_PART);
   if (filter.search) {
     where.push('(t.note LIKE ? OR c.name LIKE ?)');
     const q = `%${filter.search}%`;
@@ -334,21 +375,35 @@ export async function listTransactions(
 
   const limit = filter.limit ?? 200;
   const offset = filter.offset ?? 0;
+  const orderParams: (string | number)[] = [];
+  const order = filter.byAmount
+    ? amountOrder(filter.byAmount, withParts, orderParams)
+    : 't.occurred_on DESC, t.created_at DESC';
 
-  const sql = `
+  const sql = `${LIST_SELECT}
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    ORDER BY ${order}
+    LIMIT ? OFFSET ?
+  `;
+  params.push(...orderParams, limit, offset);
+  const rows = await db.execO<TransactionWithMeta>(sql, params);
+  if (!withParts) return foldLoanInterest(rows);
+  // The loan payments' parts, read for the payments on this page.
+  const legs = rows.filter((r) => r.kind === 'transfer').map((r) => r.id);
+  const parts = legs.length
+    ? await db.execO<TransactionWithMeta>(`${LIST_SELECT} WHERE t.payment_of IN (${legs.map(() => '?').join(', ')})`, legs)
+    : [];
+  return foldLoanInterest([...rows, ...parts]);
+}
+
+// Each entry with what the list shows beside it: account, category, the other side of a transfer.
+const LIST_SELECT = `
     SELECT t.*, a.name AS account_name, a.currency AS account_currency, a.type AS account_type, a.icon AS account_icon, ${termedLoan('a')} AS account_is_loan,
            c.name AS category_name, c.icon AS category_icon, c.color AS category_color, ${PEER_COLUMNS}
     FROM transactions t
     JOIN accounts a ON a.id = t.account_id
     LEFT JOIN categories c ON c.id = t.category_id
-    ${PEER_JOIN}
-    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-    ORDER BY t.occurred_on DESC, t.created_at DESC
-    LIMIT ? OFFSET ?
-  `;
-  params.push(limit, offset);
-  return foldLoanInterest(await db.execO<TransactionWithMeta>(sql, params));
-}
+    ${PEER_JOIN}`;
 
 /**
  * How many minor units to collapse so an amount query matches at the precision
@@ -409,6 +464,7 @@ export async function searchTransactions(
     params.push(filter.dateTo);
   }
   if (!showsBothLegs(filter)) where.push(ONE_ROW_PER_TRANSFER);
+  if (hidesTransfers(filter)) where.push("t.kind != 'transfer'");
 
   // Pull the filtered candidates (capped for safety) and rank them in JS.
   const candidates = await db.execO<TransactionWithMeta>(
@@ -448,7 +504,11 @@ export async function searchTransactions(
   scored.sort(
     (x, y) => y.score - x.score || y.row.occurred_on.localeCompare(x.row.occurred_on),
   );
-  return foldLoanInterest(scored.slice(0, filter.limit ?? 500).map((s) => s.row));
+  // Folded before the page is cut: a payment and its interest count as one entry.
+  const matches = foldLoanInterest(scored.map((s) => s.row));
+  // Largest first: every match by size (what it cost all told), not just the closest few.
+  if (filter.byAmount) matches.sort(byWeightedAmount(filter.byAmount));
+  return matches.slice(0, filter.limit ?? 500);
 }
 
 export async function countTransactions(db: DB, filter: TransactionFilter = {}): Promise<number> {

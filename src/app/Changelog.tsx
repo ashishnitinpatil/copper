@@ -17,9 +17,22 @@ const RELEASES: Release[] = [
     date: '25 December 2026',
     groups: [
       {
+        title: 'Transactions',
+        items: [
+          'Sort your entries by Largest first, as well as newest first. Amounts in other currencies are compared at your exchange rates, and a loan payment counts with its interest. Across all accounts, moving money between your own accounts is left out; pick one account to see its transfers too.',
+        ],
+      },
+      {
+        title: 'On phones',
+        items: [
+          'Accounts now sits in the bottom menu instead of Cashflow, which is under More. What’s due already shows on the Dashboard and in Transactions.',
+        ],
+      },
+      {
         title: 'Fixes',
         items: [
           'On phones, tapping a “?” (like the one beside Total balance) shows its tip on screen again, just above the menu.',
+          '“Load more” on Transactions no longer disappears when a loan payment is in the list.',
         ],
       },
       {

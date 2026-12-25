@@ -45,7 +45,7 @@ import { suggestNotes } from '@/lib/noteSuggestions';
 import { offerUndo } from './Shortcuts';
 import type { Tag, Transaction, TransactionKind } from '@/db/types';
 import { formatMoney, parseAmount, fromMinor } from '@/lib/money';
-import { useConvert, useDefaultCurrency } from './AppSettingsProvider';
+import { useAppSettings, useConvert, useDefaultCurrency } from './AppSettingsProvider';
 import { addDays, formatRelativeDate, toDateString } from '@/lib/dates';
 import { Glyph } from '@/components/ui/Glyph';
 import { TransferAmount, isLoanPayment, paymentSplit, transferRoute } from '@/components/transfer';
@@ -91,6 +91,8 @@ type Filters = {
   dateFrom: string;
   dateTo: string;
   search: string;
+  /** '' newest first; 'amount' largest first. */
+  sort: '' | 'amount';
 };
 // Filters live in the address, so they're still set on coming back to the page
 // (after adding an entry, say) and an account card can link straight to its own.
@@ -102,10 +104,11 @@ const FILTER_PARAMS: Record<keyof Filters, string> = {
   dateFrom: 'from',
   dateTo: 'to',
   search: 'q',
+  sort: 'sort',
 };
-const NO_FILTERS: Filters = { accountId: '', categoryId: '', tagId: '', kind: '', dateFrom: '', dateTo: '', search: '' };
+const NO_FILTERS: Filters = { accountId: '', categoryId: '', tagId: '', kind: '', dateFrom: '', dateTo: '', search: '', sort: '' };
 const filterKeyOf = (f: Filters, search: string) =>
-  JSON.stringify([f.accountId, f.categoryId, f.tagId, f.kind, f.dateFrom, f.dateTo, search]);
+  JSON.stringify([f.accountId, f.categoryId, f.tagId, f.kind, f.dateFrom, f.dateTo, search, f.sort]);
 const filtersFrom = (params: URLSearchParams): Filters =>
   Object.fromEntries(
     Object.entries(FILTER_PARAMS).map(([key, param]) => [key, params.get(param) ?? '']),
@@ -257,6 +260,8 @@ export function Transactions() {
   };
 
   const defaultCurrency = useDefaultCurrency();
+  const toMain = useConvert();
+  const { fxRates } = useAppSettings();
   // Debounce only the text query so each keystroke doesn't re-scan the table.
   const debouncedSearch = useDebouncedValue(filters.search, 250);
 
@@ -275,8 +280,8 @@ export function Transactions() {
   // Past and upcoming are queried separately: scheduled entries (years of loan
   // EMIs, say) sort first, and in one capped query they crowded out the past.
   const makeLoader = useCallback(
-    (range: { dateFrom?: string; dateTo?: string }, limit: number) =>
-      (db: import('@/db/wasm').DB) => {
+    (range: { dateFrom?: string; dateTo?: string }, limit: number, largestFirst = false) =>
+      async (db: import('@/db/wasm').DB) => {
         if (range.dateFrom && range.dateTo && range.dateFrom > range.dateTo) return Promise.resolve([]);
         const base = {
           accountId: filters.accountId || undefined,
@@ -285,14 +290,23 @@ export function Transactions() {
           kind: filters.kind || undefined,
           ...range,
           limit,
+          // Sizes compare in the main currency: what a minor unit of each
+          // currency in the book is worth (archived accounts' too).
+          byAmount: largestFirst
+            ? Object.fromEntries(
+                (await db.execA<[string]>('SELECT DISTINCT currency FROM accounts')).map(([c]) => [c, toMain(1_000_000, c) / 1_000_000]),
+              )
+            : undefined,
         };
         const q = debouncedSearch.trim();
         return q ? searchTransactions(db, q, base, defaultCurrency) : listTransactions(db, base);
       },
-    [filters.accountId, filters.categoryId, filters.tagId, filters.kind, debouncedSearch, defaultCurrency],
+    [filters.accountId, filters.categoryId, filters.tagId, filters.kind, debouncedSearch, defaultCurrency, toMain],
   );
   const txDeps = ['transactions', 'accounts', 'categories', 'transaction_tags'];
-  const listKey = listCacheKey(filterKey, today, debouncedSearch ? defaultCurrency : '');
+  const byAmount = filters.sort === 'amount';
+  // The order only matters to the past list (its key adds it): Upcoming and the totals stay put.
+  const listKey = listCacheKey(filterKeyOf({ ...filters, sort: '' }, debouncedSearch), today, debouncedSearch ? defaultCurrency : '');
   const pastQuery = useQuery(
     useMemo(
       () =>
@@ -303,10 +317,12 @@ export function Transactions() {
           },
           // One extra row tells us whether there's more to load.
           pageLimit + 1,
+          byAmount,
         ),
-      [makeLoader, filters.dateFrom, filters.dateTo, today, pageLimit],
+      [makeLoader, filters.dateFrom, filters.dateTo, today, pageLimit, byAmount],
     ),
-    { deps: txDeps, cacheKey: `past:${pageLimit}:${listKey}` },
+    // Largest first also depends on the rates it compares with.
+    { deps: txDeps, cacheKey: `past:${pageLimit}:${listKey}${byAmount ? `:amount:${defaultCurrency}:${JSON.stringify(fxRates)}` : ''}` },
   );
   const upcomingQuery = useQuery(
     useMemo(
@@ -344,7 +360,6 @@ export function Transactions() {
     // The totals come after the list they sum up.
     { deps: txDeps, cacheKey: `summary:${listKey}`, priority: 'later' },
   );
-  const toMain = useConvert();
   const summary = useMemo(() => {
     let count = 0;
     let spent = 0;
@@ -440,6 +455,97 @@ export function Transactions() {
   const shownIds = [...(upcomingOpen ? upcomingIds : []), ...pastRows.slice(0, pageLimit).map((t) => t.id)];
   const selectIds = (ids: string[]) => setSelected((cur) => new Set([...cur, ...ids]));
 
+  // The entries themselves: in a day's group, or (largest first) one flat list
+  // where each shows its own date.
+  const renderRows = (items: TransactionWithMeta[], showDate: boolean) => (
+    <Card className="!p-0">
+      <ul className="divide-y divide-slate-800">
+        {items.map((t) => {
+          const txTags = tagsByTx.get(t.id) ?? [];
+          const isSel = selected.has(t.id);
+          const route = transferRoute(t);
+          // A transfer shows once; its plan sits on the card's side.
+          const planLabel = planLabelByTx.get(t.id) ?? (t.transfer_peer_id ? planLabelByTx.get(t.transfer_peer_id) : undefined);
+          return (
+            <li key={t.id}>
+              <button
+                onClick={() => (selectMode ? toggleSelected(t.id) : setEditing(t))}
+                className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-800/40 ${
+                  isSel ? 'bg-brand-500/10' : ''
+                }`}
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  {selectMode && (
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                        isSel ? 'border-brand-400 bg-brand-500 text-white' : 'border-slate-600'
+                      }`}
+                    >
+                      {isSel && <Check className="h-3.5 w-3.5" />}
+                    </span>
+                  )}
+                  {t.kind === 'transfer' ? (
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-800 text-slate-400">
+                      ↔
+                    </span>
+                  ) : (
+                    <CategoryCoin
+                      name={t.category_name ?? 'Uncategorised'}
+                      color={t.category_color}
+                      icon={t.category_icon}
+                      size="sm"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-slate-50">
+                      {t.kind === 'transfer' && isLoanPayment(t)
+                        ? 'Loan payment'
+                        : (t.category_name ?? (t.kind === 'transfer' ? 'Transfer' : 'Uncategorised'))}
+                    </div>
+                    <div className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
+                      {!route && <AccountGlyph account={{ icon: t.account_icon, type: t.account_type }} size="xs" />}
+                      <span className="truncate">
+                        {showDate && `${formatRelativeDate(t.occurred_on)} · `}
+                        {route ?? t.account_name}
+                        {paymentSplit(t) ? ` · ${paymentSplit(t)}` : ''}
+                        {t.note ? ` · ${t.note}` : ''}
+                      </span>
+                    </div>
+                    {(txTags.length > 0 || planLabel) && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {planLabel && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-brand-500/10 px-2 py-0.5 text-[11px] font-medium text-brand-300">
+                            <CalendarClock aria-hidden className="h-3 w-3" />
+                            {planLabel}
+                          </span>
+                        )}
+                        {txTags.map((tg) => (
+                          <TagChip key={tg.id} tag={tg} />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {/* Both sides in one row: no sign. One account's own side keeps it. */}
+                {route && !bothLegs ? (
+                  <TransferAmount t={t} />
+                ) : (
+                  <div
+                    className={`shrink-0 text-sm font-semibold tabular-nums ${
+                      t.amount_minor < 0 ? 'text-clay-400' : 'text-mint-400'
+                    }`}
+                  >
+                    {formatMoney(t.amount_minor + (t.interest_minor ?? 0), t.account_currency, { signed: true })}
+                  </div>
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+
   // A day's heading and its entries; used for both past and upcoming days.
   const renderDay = ([date, items]: [string, TransactionWithMeta[]]) => {
     // A transfer shown once moves money between accounts; it isn't spending.
@@ -464,91 +570,7 @@ export function Transactions() {
             )}
           </span>
         </div>
-        <Card className="!p-0">
-          <ul className="divide-y divide-slate-800">
-            {items.map((t) => {
-              const txTags = tagsByTx.get(t.id) ?? [];
-              const isSel = selected.has(t.id);
-              const route = transferRoute(t);
-              // A transfer shows once; its plan sits on the card's side.
-              const planLabel = planLabelByTx.get(t.id) ?? (t.transfer_peer_id ? planLabelByTx.get(t.transfer_peer_id) : undefined);
-              return (
-                <li key={t.id}>
-                  <button
-                    onClick={() => (selectMode ? toggleSelected(t.id) : setEditing(t))}
-                    className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-800/40 ${
-                      isSel ? 'bg-brand-500/10' : ''
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      {selectMode && (
-                        <span
-                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-                            isSel ? 'border-brand-400 bg-brand-500 text-white' : 'border-slate-600'
-                          }`}
-                        >
-                          {isSel && <Check className="h-3.5 w-3.5" />}
-                        </span>
-                      )}
-                      {t.kind === 'transfer' ? (
-                        <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-800 text-slate-400">
-                          ↔
-                        </span>
-                      ) : (
-                        <CategoryCoin
-                          name={t.category_name ?? 'Uncategorised'}
-                          color={t.category_color}
-                          icon={t.category_icon}
-                          size="sm"
-                        />
-                      )}
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-slate-50">
-                          {t.kind === 'transfer' && isLoanPayment(t)
-                            ? 'Loan payment'
-                            : (t.category_name ?? (t.kind === 'transfer' ? 'Transfer' : 'Uncategorised'))}
-                        </div>
-                        <div className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
-                          {!route && <AccountGlyph account={{ icon: t.account_icon, type: t.account_type }} size="xs" />}
-                          <span className="truncate">
-                            {route ?? t.account_name}
-                            {paymentSplit(t) ? ` · ${paymentSplit(t)}` : ''}
-                            {t.note ? ` · ${t.note}` : ''}
-                          </span>
-                        </div>
-                        {(txTags.length > 0 || planLabel) && (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {planLabel && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-brand-500/10 px-2 py-0.5 text-[11px] font-medium text-brand-300">
-                                <CalendarClock aria-hidden className="h-3 w-3" />
-                                {planLabel}
-                              </span>
-                            )}
-                            {txTags.map((tg) => (
-                              <TagChip key={tg.id} tag={tg} />
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    {/* Both sides in one row: no sign. One account's own side keeps it. */}
-                    {route && !bothLegs ? (
-                      <TransferAmount t={t} />
-                    ) : (
-                      <div
-                        className={`shrink-0 text-sm font-semibold tabular-nums ${
-                          t.amount_minor < 0 ? 'text-clay-400' : 'text-mint-400'
-                        }`}
-                      >
-                        {formatMoney(t.amount_minor + (t.interest_minor ?? 0), t.account_currency, { signed: true })}
-                      </div>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
+        {renderRows(items, false)}
       </div>
     );
   };
@@ -731,7 +753,9 @@ export function Transactions() {
             <span className="font-semibold tabular-nums text-slate-50">
               {formatMoney(balanceToday, tallyAccount.currency)}
             </span>
-            <span className="text-slate-500"> · each day shows the balance it ended on, to check against your statement</span>
+            {!byAmount && (
+              <span className="text-slate-500"> · each day shows the balance it ended on, to check against your statement</span>
+            )}
             {' · '}
             <Link to={`/add/several?account=${tallyAccount.id}`} className="text-brand-400 hover:text-brand-300">
               Add missing entries
@@ -825,7 +849,26 @@ export function Transactions() {
         </details>
       )}
 
-      <div className="space-y-6">{past.map(renderDay)}</div>
+      {pastRows.length > 0 && (
+        // Not one of the filters: it changes the order, not what's shown. Out
+        // here it's at hand on phones too, where the filters fold away.
+        <div className="-mb-3 flex justify-end">
+          <select
+            aria-label="Sort"
+            value={filters.sort}
+            onChange={(e) => setFilters((f) => ({ ...f, sort: e.target.value as '' | 'amount' }))}
+            className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1 text-xs text-slate-300 focus:border-brand-500 focus:outline-none"
+          >
+            <option value="">Newest first</option>
+            <option value="amount">Largest first</option>
+          </select>
+        </div>
+      )}
+      {byAmount ? (
+        renderRows(pastRows.slice(0, pageLimit), true)
+      ) : (
+        <div className="space-y-6">{past.map(renderDay)}</div>
+      )}
       {hasMore && (
         <div className="flex flex-col items-center gap-2">
           {summary.count > 0 && (

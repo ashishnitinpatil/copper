@@ -214,3 +214,93 @@ test.describe('Transactions paging', () => {
     await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0);
   });
 });
+
+test('largest first: sizes compare in the main currency, kept in the address, and with a search', async ({ page }) => {
+  await resetAndLoad(page, '/transactions');
+  await waitForDB(page);
+  // One dirham is worth 22 rupees here. The dirham account is archived: its entries still compare at the rate.
+  await appSql(page, "INSERT INTO meta (key, value) VALUES ('default_currency', 'INR'), ('fx_rates', '{\"AED\":22}') ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+  await appSql(page, "INSERT INTO accounts (id, name, type, currency, opening_balance_minor, starts_on, created_at, archived_at) VALUES ('dxb', 'Dubai card', 'bank', 'AED', 0, '2026-01-01', '2026-01-01', '2026-06-01')");
+  const [[cash]] = (await appSql(page, "SELECT id FROM accounts WHERE name = 'Cash'")) as string[][];
+  const add = (id: string, account: string, minor: number, note: string, on: string) =>
+    appSql(page, "INSERT INTO transactions (id, account_id, amount_minor, kind, occurred_on, note, created_at) VALUES (?, ?, ?, 'expense', ?, ?, ?)", [id, account, minor, on, note, on]);
+  await add('t1', cash, -500000, 'Rent share', '2026-03-01'); // ₹5,000
+  await add('t2', 'dxb', -30000, 'Dinner out', '2026-03-03'); // Dh 300 ≈ ₹6,600
+  await add('t3', cash, -100000, 'Dinner snacks', '2026-03-04'); // ₹1,000, newer than Dinner out
+  // Your own money moving: ₹90,000 from Cash to Savings.
+  await appSql(page, "INSERT INTO accounts (id, name, type, currency, opening_balance_minor, starts_on, created_at) VALUES ('sav', 'Savings', 'bank', 'INR', 0, '2026-01-01', '2026-01-01')");
+  await appSql(page, "INSERT INTO transactions (id, account_id, amount_minor, kind, transfer_peer_id, occurred_on, note, created_at) VALUES ('m1', ?, -9000000, 'transfer', 'm2', '2026-03-02', 'Move to savings', '2026-03-02'), ('m2', 'sav', 9000000, 'transfer', 'm1', '2026-03-02', 'Move to savings', '2026-03-02')", [cash]);
+  await reloadAfterWrites(page, '/transactions');
+  await waitForDB(page);
+
+  const notes = () =>
+    page.locator('main li button').allInnerTexts().then((rows) => rows.map((r) => /Rent share|Dinner out|Dinner snacks|Move to savings/.exec(r)?.[0]).filter(Boolean));
+  await expect.poll(notes).toEqual(['Dinner snacks', 'Dinner out', 'Move to savings', 'Rent share']); // newest first
+  await page.getByRole('combobox', { name: 'Sort' }).selectOption('amount');
+  // Across every account, moving your own money isn't money in or out: left out.
+  await expect.poll(notes).toEqual(['Dinner out', 'Rent share', 'Dinner snacks']);
+  // Each row shows its own date when the days aren't headings.
+  await expect(page.locator('main li button').filter({ hasText: 'Rent share' })).toContainText('Mar 1');
+  await expect(page).toHaveURL(/sort=amount/);
+  await page.reload();
+  await waitForDB(page);
+  await expect.poll(notes).toEqual(['Dinner out', 'Rent share', 'Dinner snacks']);
+
+  // A search sorts every match by size, not only the closest or newest few.
+  await page.getByPlaceholder('Note, category, or amount…').fill('dinner');
+  await expect.poll(notes).toEqual(['Dinner out', 'Dinner snacks']);
+  await page.getByRole('combobox', { name: 'Sort' }).selectOption('');
+  await expect.poll(notes).toEqual(['Dinner snacks', 'Dinner out']);
+  await expect(page).not.toHaveURL(/sort=/);
+
+  // For one account, its transfers are money in and out: they count.
+  await page.goto(`/transactions?account=${cash}&sort=amount`);
+  await waitForDB(page);
+  await expect.poll(notes).toEqual(['Move to savings', 'Rent share', 'Dinner snacks']);
+  // No daily balances in this order, so the page doesn't promise them.
+  await expect(page.getByText('each day shows the balance it ended on')).toHaveCount(0);
+});
+
+// A loan payment as Copper keeps it: principal moved bank → loan, and the
+// interest as an expense of its own, linked to the bank's leg.
+async function loanPayment(page: import('@playwright/test').Page, bank: string, id: string, on: string, principal: number, interest: number) {
+  await appSql(page, "INSERT INTO accounts (id, name, type, currency, opening_balance_minor, starts_on, created_at) VALUES ('car', 'Car loan', 'loan', 'INR', 0, '2026-01-01', '2026-01-01') ON CONFLICT(id) DO NOTHING");
+  await appSql(
+    page,
+    `INSERT INTO transactions (id, account_id, amount_minor, kind, transfer_peer_id, payment_of, occurred_on, note, created_at) VALUES
+       (?, ?, ?, 'transfer', ?, NULL, ?, 'Car EMI', ?), (?, 'car', ?, 'transfer', ?, NULL, ?, 'Car EMI', ?), (?, ?, ?, 'expense', NULL, ?, ?, 'Car EMI', ?)`,
+    [`${id}a`, bank, -principal, `${id}b`, on, on, `${id}b`, principal, `${id}a`, on, on, `${id}i`, bank, -interest, `${id}a`, on, on],
+  );
+}
+
+test('largest first ranks a loan payment by all it cost, interest included', async ({ page }) => {
+  await resetAndLoad(page, '/transactions');
+  await waitForDB(page);
+  const [[cash]] = (await appSql(page, "SELECT id FROM accounts WHERE name = 'Cash'")) as string[][];
+  await appSql(page, "INSERT INTO transactions (id, account_id, amount_minor, kind, occurred_on, note, created_at) VALUES ('r', ?, -300000, 'expense', '2026-03-05', 'Rent share', '2026-03-05')", [cash]);
+  // ₹1,000 principal + ₹4,000 interest = ₹5,000, more than the ₹3,000 rent.
+  await loanPayment(page, cash, 'e', '2026-03-01', 100000, 400000);
+  await reloadAfterWrites(page, `/transactions?account=${cash}&sort=amount`);
+  await waitForDB(page);
+  const rows = page.locator('main li button');
+  await expect(rows.first()).toContainText('₹4,000.00 interest');
+  await expect(rows.first()).toContainText('5,000.00');
+  await expect(rows.nth(1)).toContainText('Rent share');
+  await expect(rows).toHaveCount(2);
+});
+
+test('a loan payment near the top doesn’t hide Load more', async ({ page }) => {
+  await resetAndLoad(page, '/transactions');
+  await waitForDB(page);
+  const [[cash]] = (await appSql(page, "SELECT id FROM accounts WHERE name = 'Cash'")) as string[][];
+  // 50 entries (a page) plus the loan payment: 51 in all, so there's more to load.
+  const values = Array.from({ length: 50 }, (_, i) => `('x${i}', '${cash}', -100, 'expense', '2026-02-${String((i % 28) + 1).padStart(2, '0')}', 'Entry ${i}', '2026-02-01')`).join(', ');
+  await appSql(page, `INSERT INTO transactions (id, account_id, amount_minor, kind, occurred_on, note, created_at) VALUES ${values}`);
+  await loanPayment(page, cash, 'e', '2026-03-01', 100000, 400000);
+  await reloadAfterWrites(page, '/transactions');
+  await waitForDB(page);
+  await expect(page.locator('main li button').first()).toContainText('₹4,000.00 interest');
+  await expect(page.getByRole('button', { name: 'Load more' })).toBeVisible();
+  await page.getByRole('button', { name: 'Load more' }).click();
+  await expect(page.locator('main li button')).toHaveCount(51);
+});
