@@ -37,6 +37,7 @@ interface NavItem {
 const DASHBOARD: NavItem = { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard };
 const ADD: NavItem = { to: '/add', label: 'Add entry', icon: PlusCircle };
 const TRANSACTIONS: NavItem = { to: '/transactions', label: 'Transactions', icon: List };
+const ACCOUNTS: NavItem = { to: '/accounts', label: 'Accounts', icon: Wallet };
 const CASHFLOW: NavItem = { to: '/cashflow', label: 'Cashflow', icon: TrendingUp };
 const REPORTS: NavItem = { to: '/reports', label: 'Reports', icon: BarChart3 };
 const SETTINGS: NavItem = { to: '/settings', label: 'Settings', icon: SettingsIcon };
@@ -46,7 +47,7 @@ const NAV_GROUPS: { heading: string | null; items: NavItem[] }[] = [
   { heading: null, items: [DASHBOARD, ADD] },
   {
     heading: 'Your money',
-    items: [TRANSACTIONS, { to: '/accounts', label: 'Accounts', icon: Wallet }],
+    items: [TRANSACTIONS, ACCOUNTS],
   },
   { heading: 'See where it goes', items: [REPORTS, CASHFLOW] },
   {
@@ -67,7 +68,9 @@ const NAV_GROUPS: { heading: string | null; items: NavItem[] }[] = [
 ];
 
 // Phones get these as tabs in the bottom bar; everything else is in "More".
-const MOBILE_PRIMARY: NavItem[] = [DASHBOARD, ADD, TRANSACTIONS, CASHFLOW, REPORTS];
+// Accounts over Cashflow: what's due already shows on the Dashboard (To do)
+// and in Transactions (Upcoming).
+const MOBILE_PRIMARY: NavItem[] = [DASHBOARD, ADD, TRANSACTIONS, ACCOUNTS, REPORTS];
 const MOBILE_MORE = [
   ...NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !MOBILE_PRIMARY.includes(i)) })).filter(
     (g) => g.items.length > 0,

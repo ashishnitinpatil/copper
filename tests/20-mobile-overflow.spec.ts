@@ -17,3 +17,15 @@ test('no horizontal scroll at 360px', async ({ page }) => {
     expect(width, route).toBeLessThanOrEqual(360);
   }
 });
+
+test('the phone menu has Accounts; Cashflow is under More', async ({ page }) => {
+  await resetAndLoad(page, '/dashboard');
+  await page.setViewportSize({ width: 375, height: 800 });
+  const bar = page.locator('nav.fixed');
+  await expect(bar.getByRole('link')).toHaveText(['Dashboard', 'Add entry', 'Transactions', 'Accounts', 'Reports']);
+  await bar.getByRole('link', { name: 'Accounts' }).click();
+  await expect(page).toHaveURL(/\/accounts$/);
+  await bar.getByRole('button', { name: 'More pages' }).click();
+  await page.getByRole('dialog', { name: 'More pages' }).getByRole('link', { name: 'Cashflow' }).click();
+  await expect(page).toHaveURL(/\/cashflow$/);
+});
