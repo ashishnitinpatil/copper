@@ -89,11 +89,23 @@ function bookVersion(db: DB): Promise<string> {
  */
 export function prefetchQuery<T>(db: DB, cacheKey: string, loader: Loader<T>): void {
   if (lastResults.has(cacheKey)) return;
-  void (async () => {
-    const version = await readVersion(db);
-    const data = await loader(db);
-    if (!lastResults.has(cacheKey)) remember(cacheKey, data, version);
-  })().catch(() => {});
+  // Queued behind everything a page asks for: reading ahead must never hold up
+  // the page on screen (on a phone, nine reads at once kept the Dashboard's
+  // "At a glance" waiting for seconds).
+  schedule({
+    rank: PREFETCH_RANK,
+    run: async () => {
+      // The page itself may have read it meanwhile.
+      if (lastResults.has(cacheKey)) return;
+      try {
+        const version = await bookVersion(db);
+        const data = await loader(db);
+        if (!lastResults.has(cacheKey)) remember(cacheKey, data, version);
+      } catch {
+        /* only the next page opens a little slower */
+      }
+    },
+  });
 }
 
 // How many queries are loading right now, app-wide, so the shell can show that
@@ -116,6 +128,8 @@ export function pendingQueries(): number {
 // statement at a time anyway; queuing here means a page's main list goes before
 // its totals, a first load before a refresh of data already on screen, and a
 // save waits for at most one query instead of a pile of them.
+// Pages rank 0–3 (see useQuery); reading ahead for other pages comes after all of them.
+const PREFETCH_RANK = 4;
 interface Job {
   rank: number;
   run: () => Promise<void>;

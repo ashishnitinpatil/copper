@@ -14,6 +14,17 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
+    date: '27 December 2026',
+    groups: [
+      {
+        title: 'Dashboard',
+        items: [
+          'On phones, “At a glance” and To do now appear sooner when you open Copper.',
+        ],
+      },
+    ],
+  },
+  {
     date: '26 December 2026',
     groups: [
       {
