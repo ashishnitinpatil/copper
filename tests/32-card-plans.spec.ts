@@ -470,3 +470,58 @@ test.describe('Card instalment plans', () => {
     await expect(page.locator('main li', { hasText: 'Laptop' })).toHaveCount(0);
   });
 });
+
+test.describe('All instalment plans', () => {
+  test('one place for every plan, with what they add up to, a schedule and Settle', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-20T09:00:00'));
+    await cardWithSpending(page);
+    // The laptop over 12 months at no interest; the first instalment was on the 3 November statement.
+    await appSql(
+      page,
+      `INSERT INTO card_plans (id, card_id, transaction_id, principal_minor, months, rate_bp, method, fee_minor, first_statement, billed_through, created_at)
+       VALUES ('p1', 'card', 'laptop', 1200000, 12, 0, 'reducing', 0, '2026-11-03', '2026-11-03', '2026-11-19T00:00:00.000Z')`,
+    );
+    // A scheduled purchase next month, already set up to be paid in instalments: not on the card yet.
+    await appSql(
+      page,
+      "INSERT INTO transactions (id, account_id, amount_minor, kind, occurred_on, note, created_at) VALUES ('phone', 'card', -300000, 'expense', '2026-12-10', 'Phone', '2026-11-20')",
+    );
+    await appSql(
+      page,
+      `INSERT INTO card_plans (id, card_id, transaction_id, principal_minor, months, rate_bp, method, fee_minor, first_statement, billed_through, created_at)
+       VALUES ('p2', 'card', 'phone', 300000, 6, 0, 'reducing', 0, '2027-01-03', '', '2026-11-20T00:00:00.000Z')`,
+    );
+    await reloadAfterWrites(page, '/accounts');
+    await waitForDB(page);
+
+    const summary = page.getByRole('button', { name: /^Instalment plans/ });
+    await expect(summary).toContainText('1 running · ₹11,000.00 still owed · ₹1,000.00 a month · last plan finishes Oct 2027');
+    // Under the cards' total: the part of it that's plans, not more debt.
+    await expect(page.getByRole('button', { name: /of which ₹11,000\.00 in instalment plans/ })).toBeVisible();
+
+    // The summary follows the filters: not with Cash picked.
+    await page.getByRole('group', { name: 'Type' }).getByRole('button', { name: 'Cash', exact: true }).click();
+    await expect(summary).toHaveCount(0);
+    await page.getByRole('group', { name: 'Type' }).getByRole('button', { name: 'All', exact: true }).click();
+
+    await summary.click();
+    const dialog = page.getByRole('dialog', { name: 'Instalment plans' });
+    await expect(dialog).toContainText('Still owed₹11,000.00');
+    await expect(dialog).toContainText('Starting later');
+    await expect(dialog).toContainText('Starts with its entry on');
+    await expect(dialog).toContainText('₹12,000.00 borrowed in all');
+    await dialog.getByRole('button', { name: /Laptop · Mashreq/ }).click();
+    await expect(dialog).toContainText('Instalments · 1 of 12');
+    await expect(dialog.locator('tbody tr')).toHaveCount(12);
+    await expect(dialog).toContainText('No interest');
+
+    // Settle the rest: the next statement bills it all, and the plan stops running.
+    await dialog.getByRole('button', { name: 'Settle the rest…' }).click();
+    await dialog.getByRole('button', { name: 'Settle', exact: true }).click();
+    // It stays where it was, billing the rest in one go on the next statement.
+    await expect(dialog).toContainText('Instalments · settled');
+    await expect(dialog).toContainText('₹11,000.00 left, billed in full on the Dec 3, 2026 statement');
+    await dialog.getByRole('button', { name: 'Open the entry' }).click();
+    await expect(page.getByRole('dialog').first()).toContainText('Instalments · settled');
+  });
+});

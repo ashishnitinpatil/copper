@@ -26,6 +26,8 @@ import { MergeInto } from '@/components/MergeInto';
 import type { Account, AccountType } from '@/db/types';
 import { parseAmount, fromMinor, formatMoney, CURRENCY_OPTIONS } from '@/lib/money';
 import { Money } from '@/components/ui/Money';
+import { AllPlansModal, InstalmentSummary, useAllPlans } from './InstalmentPlans';
+import type { CardPlanInfo } from '@/db/queries/cardPlans';
 import { Combobox } from '@/components/ui/Combobox';
 import { toDateString } from '@/lib/dates';
 import { listCategories } from '@/db/queries/categories';
@@ -136,6 +138,8 @@ export function Accounts() {
   const billsQuery = useCardBills(undefined, true);
   const bills = useMemo(() => new Map((billsQuery.data ?? []).map((b) => [b.account.id, b])), [billsQuery.data]);
   const planTotals = useCardPlanTotals().data ?? new Map<string, { count: number; left: number }>();
+  const allPlans = useAllPlans().data ?? [];
+  const [showAllPlans, setShowAllPlans] = useState(false);
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   useOpenFromLink('edit', accountsQuery.data, setEditing);
@@ -157,6 +161,24 @@ export function Accounts() {
   const kindShown = allGroups.some((g) => g.label === kind) ? kind : 'all';
   // Headings only once there's more than one kind.
   const groups = kindShown === 'all' ? allGroups : allGroups.filter((g) => g.label === kindShown);
+
+  // A conversion has no entry: its plan opens in the convert dialog.
+  const openConversion = (plan: CardPlanInfo) => {
+    const card = accounts.find((a) => a.id === plan.card_id);
+    const bill = bills.get(plan.card_id);
+    if (card) {
+      setConverting({
+        card,
+        statementDate: plan.converted_on!,
+        billed: bill?.statementDate === plan.converted_on && !bill.paid ? bill.left : 0,
+        owed: Math.max(0, -(balances.get(card.id) ?? card.opening_balance_minor)),
+      });
+    }
+  };
+  // The summary follows the filters: the cards on screen, and only with All or Cards picked.
+  const shownCards = useMemo(() => new Set(active.filter((a) => a.type === 'credit_card').map((a) => a.id)), [active]);
+  const shownPlans = useMemo(() => allPlans.filter((p) => shownCards.has(p.card_id)), [allPlans, shownCards]);
+  const plansInView = kindShown === 'all' || kindShown === 'Credit cards';
 
   const chooseOrder = (next: AccountOrder) => {
     setOrder(next);
@@ -219,6 +241,8 @@ export function Accounts() {
         </div>
       )}
 
+      {plansInView && <InstalmentSummary plans={shownPlans} onOpen={() => setShowAllPlans(true)} />}
+
       {unarchived.length === 0 && !accountsQuery.loading && (
         <EmptyState
           title="No active accounts"
@@ -247,6 +271,9 @@ export function Accounts() {
                 ))}
               </span>
             </h2>
+          )}
+          {(groups.length > 1 || kindShown !== 'all') && g.types.includes('credit_card') && (
+            <PlansInGroup accounts={g.accounts} planTotals={planTotals} onOpen={() => setShowAllPlans(true)} />
           )}
           <div className="grid gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
             {g.accounts.map((acct) => (
@@ -307,18 +334,13 @@ export function Accounts() {
       <CardPlansModal
         card={plansOf}
         onClose={() => setPlansOf(null)}
-        onOpenConversion={(plan) => {
-          const card = accounts.find((a) => a.id === plan.card_id);
-          const bill = bills.get(plan.card_id);
-          if (card) {
-            setConverting({
-              card,
-              statementDate: plan.converted_on!,
-              billed: bill?.statementDate === plan.converted_on && !bill.paid ? bill.left : 0,
-              owed: Math.max(0, -(balances.get(card.id) ?? card.opening_balance_minor)),
-            });
-          }
-        }}
+        onOpenConversion={openConversion}
+      />
+      <AllPlansModal
+        open={showAllPlans}
+        plans={shownPlans}
+        onClose={() => setShowAllPlans(false)}
+        onOpenConversion={openConversion}
       />
       <ConvertModal conversion={converting} onClose={() => setConverting(null)} />
       <LoanPaymentModal
@@ -359,6 +381,40 @@ interface AccountCardProps {
   onShowPlans?: () => void;
   /** On a phone: a plain balance takes one line. */
   compact?: boolean;
+}
+
+/** Under the Credit cards heading: how much of it is instalment plans still to be billed. */
+function PlansInGroup({
+  accounts,
+  planTotals,
+  onOpen,
+}: {
+  accounts: Account[];
+  planTotals: Map<string, { count: number; left: number }>;
+  onOpen: () => void;
+}) {
+  const sums = new Map<string, number>();
+  for (const a of accounts) {
+    const left = planTotals.get(a.id)?.left ?? 0;
+    if (left > 0) sums.set(a.currency, (sums.get(a.currency) ?? 0) + left);
+  }
+  if (sums.size === 0) return null;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="-mt-1 block w-full px-1 text-right text-xs text-slate-500 hover:text-slate-300"
+    >
+      of which{' '}
+      {[...sums].map(([currency, minor], i) => (
+        <span key={currency}>
+          {i > 0 ? ' + ' : ''}
+          <span className="tabular-nums text-slate-300">{formatMoney(minor, currency)}</span>
+        </span>
+      ))}{' '}
+      in <span className="font-medium text-brand-400">instalment plans</span>
+    </button>
+  );
 }
 
 function AccountCard({

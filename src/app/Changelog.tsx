@@ -17,6 +17,13 @@ const RELEASES: Release[] = [
     date: '26 December 2026',
     groups: [
       {
+        title: 'Accounts',
+        items: [
+          'All your instalment plans in one place: purchases you pay off monthly, balance transfers, and card bills you split into monthly payments, across every card. See how much is still owed, what they cost you a month, when your last plan finishes, and any interest and fees still to come. Open a plan to see its month-by-month schedule, or to record paying it off early.',
+          'The Credit cards total now shows how much of it comes from instalment plans. This money was already part of your card balances, so your total hasn’t changed.',
+        ],
+      },
+      {
         title: 'Reports',
         items: [
           'Reports now opens with what you spent and earned in the period, the difference, and how your spending compares with the period before. No need to press Compare for that.',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { instalmentAmount, interestUpfront, monthlyRateToBp, planSchedule, totalInterest, unbilledAfter } from './plans';
+import { instalmentAmount, interestUpfront, monthlyRateToBp, planSchedule, planStanding, plansTotals, totalInterest, unbilledAfter } from './plans';
 
 const plan = {
   principal_minor: 1_000_000, // 10,000.00
@@ -112,5 +112,64 @@ describe('card instalment plans', () => {
     expect(planSchedule({ ...bt, share_bp: 1_000 }, 11)).toHaveLength(10);
     // Settled early: the rest at once, as for any plan.
     expect(planSchedule({ ...bt, settled_on: '2027-01-01' }, 11).at(-1)).toMatchObject({ principal: 900_000 - 3 * 27_000, settled: true });
+  });
+});
+
+describe('all plans, added up', () => {
+  const card = { statement_day: 3, card_currency: 'AED' };
+  const laptop = { ...plan, ...card, principal_minor: 600_000, months: 12, rate_bp: 0 };
+  const loan = { ...plan, ...card };
+  const done = { ...plan, ...card, months: 3, rate_bp: 0, first_statement: '2025-01-03' };
+  const rupees = { ...laptop, card_currency: 'INR' };
+
+  it('a plan’s monthly amount, end and interest still to come', () => {
+    const s = planStanding(loan, 3, '2026-06-10');
+    expect(s.monthly).toBe(25_690);
+    expect(s.endsOn).toBe('2029-12-03');
+    expect(s.progress.billed).toBe(6);
+    // Reducing interest is added each month, so the later months' is still to come.
+    const ahead = planSchedule(loan, 3).slice(6).reduce((n, i) => n + i.interest, 0);
+    expect(s.costToCome).toBe(ahead);
+    // Flat interest put on at the start is already in what's left, not to come.
+    expect(planStanding({ ...loan, method: 'flat' }, 3, '2026-06-10').costToCome).toBe(0);
+  });
+
+  it('only running plans count, one total per currency, biggest first', () => {
+    const totals = plansTotals([laptop, loan, done, rupees], '2026-06-10');
+    expect(totals.map((t) => t.currency)).toEqual(['AED', 'INR']);
+    const aed = totals[0];
+    expect(aed.count).toBe(2);
+    expect(aed.borrowed).toBe(1_600_000);
+    expect(aed.monthly).toBe(50_000 + 25_690);
+    expect(aed.owed).toBe(unbilledAfter(laptop, 3, '2026-06-10') + unbilledAfter(loan, 3, '2026-06-10'));
+    expect(aed.endsOn).toBe('2029-12-03');
+    expect(totals[1].count).toBe(1);
+    expect(plansTotals([done], '2026-06-10')).toEqual([]);
+  });
+
+  it('a plan on a future-dated entry isn’t on the card yet, so it isn’t counted', () => {
+    const later = { ...laptop, tx_date: '2026-07-01' };
+    const s = planStanding(later, 3, '2026-06-10');
+    expect(s.startsLater).toBe(true);
+    expect(s.running).toBe(false);
+    expect(plansTotals([later], '2026-06-10')).toEqual([]);
+    expect(planStanding(later, 3, '2026-07-01').running).toBe(true);
+  });
+
+  it('settled: the month shows the one bill for the rest, not the old instalment', () => {
+    const settled = { ...laptop, settled_on: '2026-06-10' };
+    const s = planStanding(settled, 3, '2026-06-10');
+    expect(s.running).toBe(true);
+    expect(s.monthly).toBe(unbilledAfter(laptop, 3, '2026-06-10'));
+    // Once that statement has billed it, it's finished.
+    expect(planStanding(settled, 3, '2026-07-03').running).toBe(false);
+  });
+
+  it('a balance transfer counts its monthly share; a converted statement counts like any plan', () => {
+    const transfer = { ...laptop, share_bp: 300 };
+    const converted = { ...laptop, converted_on: '2026-01-03' };
+    const [t] = plansTotals([transfer, converted], '2026-06-10');
+    expect(t.count).toBe(2);
+    expect(t.monthly).toBe(18_000 + 50_000);
   });
 });

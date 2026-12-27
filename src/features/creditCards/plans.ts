@@ -137,3 +137,73 @@ export function progressLabel(p: PlanProgress, billed = false): string {
   if (p.billed >= p.total) return `Instalments · all ${p.total} billed`;
   return `Instalments · ${p.billed} of ${p.total}${billed ? ' billed' : ''}`;
 }
+
+/** One plan in the list of all plans: where it is, and what's still to come. */
+export interface PlanStanding {
+  progress: PlanProgress;
+  /** What a month bills: the instalment (a balance transfer's share); once settled, the rest, on its one statement. */
+  monthly: number;
+  /** On the card already, with an instalment still to come: counted in the totals. */
+  running: boolean;
+  /** Its entry is dated after today, so it isn't on the card yet. */
+  startsLater: boolean;
+  /** The statement with its last instalment. */
+  endsOn: string | null;
+  /** Interest and fees on statements still to come that aren't on the card yet. */
+  costToCome: number;
+}
+
+export function planStanding(plan: PlanTerms & { tx_date?: string }, statementDay: number, today: string): PlanStanding {
+  const schedule = planSchedule(plan, statementDay);
+  const upfront = interestUpfront(plan);
+  const ahead = schedule.filter((i) => i.statement > today);
+  const progress = planProgress(plan, statementDay, today);
+  const startsLater = !!plan.tx_date && plan.tx_date > today;
+  const next = ahead[0];
+  return {
+    progress,
+    running: !startsLater && progress.next !== null,
+    startsLater,
+    monthly: plan.settled_on ? (next ? next.principal + next.interest + next.fee : 0) : instalmentAmount(plan),
+    endsOn: schedule.length ? schedule[schedule.length - 1].statement : null,
+    // Interest put on at the start is on the card already, so it's in what's left.
+    costToCome: ahead.reduce((n, i) => n + (upfront ? 0 : i.interest) + i.fee, 0),
+  };
+}
+
+/** All running plans in one currency, added up. */
+export interface PlansTotal {
+  currency: string;
+  count: number;
+  /** On the cards, still to come on statements (as in each plan's "left"). */
+  owed: number;
+  monthly: number;
+  costToCome: number;
+  borrowed: number;
+  /** When the last of them ends. */
+  endsOn: string | null;
+}
+
+/** Running plans (on the card, some instalment still to come) added up per currency. */
+export function plansTotals(
+  plans: (PlanTerms & { statement_day: number; card_currency: string; tx_date?: string })[],
+  today: string,
+): PlansTotal[] {
+  const out = new Map<string, PlansTotal>();
+  for (const plan of plans) {
+    const s = planStanding(plan, plan.statement_day, today);
+    if (!s.running) continue;
+    const t = out.get(plan.card_currency) ?? {
+      currency: plan.card_currency, count: 0, owed: 0, monthly: 0, costToCome: 0, borrowed: 0, endsOn: null,
+    };
+    t.count += 1;
+    t.owed += s.progress.left;
+    t.monthly += s.monthly;
+    t.costToCome += s.costToCome;
+    t.borrowed += plan.principal_minor;
+    if (s.endsOn && (!t.endsOn || s.endsOn > t.endsOn)) t.endsOn = s.endsOn;
+    out.set(plan.card_currency, t);
+  }
+  // Amounts in different currencies don't compare: the one with most plans first.
+  return [...out.values()].sort((a, b) => b.count - a.count || a.currency.localeCompare(b.currency));
+}

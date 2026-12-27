@@ -9,7 +9,7 @@ import { setBankBill } from '@/db/queries/accounts';
 import { createTransaction } from '@/db/queries/transactions';
 import { partCategory } from '@/db/queries/loans';
 import { getConversion, listCardPlans, type CardPlanInfo } from '@/db/queries/cardPlans';
-import { instalmentAmount, planProgress, progressLabel, unbilledAfter } from '@/features/creditCards/plans';
+import { instalmentAmount, planProgress, planStanding, progressLabel } from '@/features/creditCards/plans';
 import { Modal } from '@/components/ui/Modal';
 import { useNavigate } from 'react-router-dom';
 import { CalendarClock } from 'lucide-react';
@@ -33,8 +33,10 @@ export function useCardPlanTotals() {
       const today = toDateString();
       const totals = new Map<string, { count: number; left: number }>();
       for (const plan of await listCardPlans(d)) {
-        const left = unbilledAfter(plan, plan.statement_day, today);
-        if (left <= 0) continue;
+        // The same rule as the list of all plans: on the card, something still to come.
+        const standing = planStanding(plan, plan.statement_day, today);
+        if (!standing.running) continue;
+        const left = standing.progress.left;
         const t = totals.get(plan.card_id) ?? { count: 0, left: 0 };
         totals.set(plan.card_id, { count: t.count + 1, left: t.left + left });
       }

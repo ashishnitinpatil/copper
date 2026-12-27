@@ -10,6 +10,8 @@ import { partCategory } from './loans';
 export interface CardPlanInfo extends CardPlan {
   statement_day: number;
   card_name: string;
+  card_currency: string;
+  card_archived_at: string | null;
   tx_date: string;
   tx_note: string | null;
   tx_amount: number;
@@ -17,7 +19,7 @@ export interface CardPlanInfo extends CardPlan {
 
 // Plans whose card or entry is gone drop out here (no foreign keys to cascade).
 // A balance conversion has no entry: its date is the statement it converted.
-const PLANS = `SELECT p.*, a.statement_day, a.name AS card_name,
+const PLANS = `SELECT p.*, a.statement_day, a.name AS card_name, a.currency AS card_currency, a.archived_at AS card_archived_at,
     COALESCE(t.occurred_on, p.converted_on) AS tx_date,
     CASE WHEN t.id IS NULL THEN 'Statement in instalments' ELSE t.note END AS tx_note,
     COALESCE(-t.amount_minor, p.principal_minor) AS tx_amount

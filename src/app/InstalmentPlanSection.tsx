@@ -489,7 +489,7 @@ function PlanForm({
   );
 }
 
-function SettleForm({ plan, currency, onDone }: { plan: CardPlanInfo; currency: string; onDone: () => void }) {
+export function SettleForm({ plan, currency, onDone }: { plan: CardPlanInfo; currency: string; onDone: () => void }) {
   const db = useDB();
   const [on, setOn] = useState(toDateString());
   const [chargeInput, setChargeInput] = useState('');
