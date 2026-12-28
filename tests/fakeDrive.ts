@@ -33,6 +33,10 @@ export class FakeDrive {
   stalled = new Set<string>();
   /** Every request fails at once, as with no connection. */
   offline = false;
+  /** The next request of each of these kinds is refused (401): the sign-in ran out partway through a sync. */
+  expiredOnce = new Set<string>();
+  /** The sign-in each request came with ("Bearer …"), in order. */
+  tokens: string[] = [];
 
   async install(target: BrowserContext | Page): Promise<void> {
     await target.route(/https:\/\/www\.googleapis\.com\/(upload\/)?drive\/v3\/.*/, (route) => this.handle(route));
@@ -100,6 +104,7 @@ export class FakeDrive {
   private async handle(route: Route): Promise<void> {
     if (this.offline) return route.abort('internetdisconnected');
     const req = route.request();
+    this.tokens.push(req.headers()['authorization'] ?? '');
     const url = new URL(req.url());
     const method = req.method();
     const path = url.pathname.replace(/^\/(upload\/)?drive\/v3/, '');
@@ -140,6 +145,9 @@ export class FakeDrive {
     if (path.endsWith('/permissions')) return json({ id: 'perm' });
     if (method === 'PATCH') {
       this.calls.push('upload');
+      if (this.expiredOnce.delete('upload')) {
+        return route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":{"code":401,"message":"Invalid Credentials"}}' });
+      }
       if (this.uploadDelayMs) await new Promise((r) => setTimeout(r, this.uploadDelayMs));
       f.bytes = req.postDataBuffer() ?? Buffer.alloc(0);
       f.version++;

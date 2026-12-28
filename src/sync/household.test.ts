@@ -707,6 +707,44 @@ describe('safety backups', () => {
     expect(valueOf(fresh, 't1', 'note')).toBeUndefined();
   });
 
+  it('a device from before books had a generation still pauses after an Overwrite', async () => {
+    const a = makeDevice('aa');
+    edit(a, 't1', 'note', 'original');
+    await sync(a);
+    // As on a device that synced before generations existed: none of its own.
+    a.db.meta.delete(SYNC_KEYS.BOOK_GENERATION);
+
+    const b = makeDevice('bb');
+    edit(b, 'x1', 'note', 'original (B copy)');
+    await joinSharedBook(b.db as never, book().id, 'replace');
+    await sync(b);
+
+    h.calls = [];
+    await expect(sync(a)).rejects.toBeInstanceOf(BookReplacedError);
+    expect(h.calls.some((c) => c.startsWith('upload:'))).toBe(false);
+    expect(valueOf(a, 'x1', 'note')).toBeUndefined();
+  });
+
+  it('a book that never had a generation keeps syncing normally on devices that never had one', async () => {
+    const a = makeDevice('aa');
+    edit(a, 't1', 'note', 'from A');
+    await sync(a);
+    const b = makeDevice('bb');
+    await joinSharedBook(b.db as never, book().id, 'merge');
+    await sync(b);
+    // As in a household set up before generations: no device has one, and
+    // the book goes up without one.
+    a.db.meta.delete(SYNC_KEYS.BOOK_GENERATION);
+    b.db.meta.delete(SYNC_KEYS.BOOK_GENERATION);
+    edit(a, 't2', 'note', 'A again');
+    await sync(a);
+    edit(b, 't3', 'note', 'from B');
+    await sync(b);
+    await sync(a);
+    expect(valueOf(b, 't2', 'note')).toBe('A again');
+    expect(valueOf(a, 't3', 'note')).toBe('from B');
+  });
+
   it('markSafetyBackup is a no-op when not connected', async () => {
     const a = makeDevice('aa');
     await markSafetyBackup(a.db as never, 'before import');

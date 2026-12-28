@@ -472,8 +472,13 @@ export async function syncNow(
     if (remoteChanged) {
       const { book: remote, bytes } = await readBook(token, bookId, onProgress, signal);
       const mine = await getSetting(db, SYNC_KEYS.BOOK_GENERATION);
-      if (remote.generation !== mine) {
-        if (mine) throw new BookReplacedError();
+      // A book from before generations has none; neither has a device that never
+      // got one. Both read as '' so they match.
+      if ((remote.generation ?? '') !== (mine ?? '')) {
+        // Synced with this book before, under another generation (or none: a
+        // device from before books had one): it's been overwritten since, and
+        // merging would bring the replaced rows back.
+        if (mine || (await getSetting(db, SYNC_KEYS.LAST_SYNC_AT))) throw new BookReplacedError();
         // First sync with this book (a join): adopt its generation.
         if (remote.generation) await setSetting(db, SYNC_KEYS.BOOK_GENERATION, remote.generation);
       }

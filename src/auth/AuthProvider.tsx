@@ -111,7 +111,8 @@ interface AuthContextValue extends AuthState {
   /** `anotherAccount`: ignore the account signed in now and let Google ask which one. */
   signInGoogle: (opts?: { anotherAccount?: boolean }) => Promise<void>;
   signOutGoogle: () => void;
-  getGoogleAccessToken: () => Promise<string | null>;
+  /** `rejected`: a token Drive just refused (401), so it's renewed even if it looks unexpired. */
+  getGoogleAccessToken: (rejected?: string) => Promise<string | null>;
   error: string | null;
   clearError: () => void;
 }
@@ -198,10 +199,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Several screens and the sync can ask at once when the token runs out; they share one renewal.
   const renewing = useRef<Promise<string | null> | null>(null);
-  const getGoogleAccessToken = useCallback(async () => {
+  const getGoogleAccessToken = useCallback(async (rejected?: string) => {
     const current = state.google;
     if (!current) return null;
-    if (current.accessToken && current.expiresAt - 60_000 > Date.now()) {
+    if (current.accessToken && current.accessToken !== rejected && current.expiresAt - 60_000 > Date.now()) {
       return current.accessToken;
     }
     renewing.current ??= refreshGoogleToken(current.identity.email, trustDevice)

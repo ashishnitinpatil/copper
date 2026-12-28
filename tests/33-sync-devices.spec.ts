@@ -164,6 +164,48 @@ test('a request Drive never answers doesn’t hold sync on "Syncing": it gives u
   expect(drive.book()!.version, 'the entry reached Drive').toBeGreaterThan(1);
 });
 
+test('a sign-in that runs out partway through a sync is tried again quietly, not shown as a failure', async ({ page }) => {
+  // Real time: the retry comes 15 s after.
+  test.setTimeout(90_000);
+  const drive = new FakeDrive();
+  await drive.install(page.context());
+  await resetAndLoad(page, '/dashboard');
+  await signInFake(page);
+  await page.reload();
+  await ready(page);
+  await synced(page, '');
+
+  // Google hands out a new sign-in when asked (the dev build asks its script).
+  await page.context().route('https://accounts.google.com/gsi/client', (r) =>
+    r.fulfill({
+      contentType: 'text/javascript',
+      body: `window.google = { accounts: { oauth2: { initTokenClient: (c) => ({ requestAccessToken: () =>
+        setTimeout(() => c.callback({ access_token: 'renewed', expires_in: 3600,
+          scope: 'openid email profile https://www.googleapis.com/auth/drive.file' })) }) } } };`,
+    }),
+  );
+  await page.context().route('https://www.googleapis.com/oauth2/v3/userinfo', (r) =>
+    r.fulfill({ json: { sub: '1', email: 'me@example.com', name: 'Me' } }),
+  );
+  // The upload of a new entry is refused once: the sign-in ran out on the way.
+  drive.expiredOnce.add('upload');
+  const before = await lastSync(page);
+  const version = drive.book()!.version;
+  await addEntry(page, 'x1', 'Saved as the sign-in ran out', '2026-11-19');
+  await page.goto('/settings');
+  await ready(page);
+  await expect.poll(() => drive.expiredOnce.size, { message: 'the upload was refused' }).toBe(0);
+  await synced(page, before, 45_000);
+  expect(drive.book()!.version, 'the entry reached Drive').toBeGreaterThan(version);
+  // The retry came with the new sign-in, not the refused one.
+  expect(drive.tokens.at(-1)).toBe('Bearer renewed');
+  const outcomes = await page.evaluate(() =>
+    (JSON.parse(localStorage.getItem('copper-sync-log') ?? '[]') as { outcome: string }[]).map((a) => a.outcome),
+  );
+  expect(outcomes).toContain('retrying');
+  expect(outcomes).not.toContain('failed');
+});
+
 test('when Drive stays out of reach, every page says so, and Try now syncs once it’s back', async ({ page }) => {
   // Real time: three quiet retries, 15 s apart, before it says anything.
   test.setTimeout(150_000);

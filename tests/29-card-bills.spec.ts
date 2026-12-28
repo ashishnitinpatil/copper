@@ -283,3 +283,28 @@ test('a card Copper counts no bill for can still take the bank’s, from Account
   await waitForDB(page);
   await expect(page.locator('div', { has: page.getByRole('heading', { name: 'To do', exact: true }) }).last()).toContainText('Regalia');
 });
+
+test('the bank billed nothing: a bill of 0 is taken, and there’s nothing to pay', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-12T09:00:00'));
+  await resetAndLoad(page, '/dashboard');
+  await appSql(
+    page,
+    `INSERT INTO accounts (id, name, type, currency, opening_balance_minor, statement_day, due_day, starts_on, created_at)
+     VALUES ('card', 'Regalia', 'credit_card', 'INR', 0, 3, 18, '2026-01-01', '2026-01-01')`,
+  );
+  await appSql(
+    page,
+    "INSERT INTO transactions (id, account_id, amount_minor, kind, occurred_on, created_at) VALUES ('t', 'card', -300000, 'expense', '2026-10-20', '2026-10-20')",
+  );
+  await reloadAfterWrites(page);
+  await waitForDB(page);
+  const todo = page.locator('div', { has: page.getByRole('heading', { name: 'To do', exact: true }) }).last();
+  await expect(todo).toContainText(/₹3,000\.00 on the .+ statement · no payment yet/);
+
+  // A refund the bank counted before the statement, say: it billed nothing.
+  await todo.getByRole('button', { name: 'Bank billed a different amount?' }).click();
+  await todo.getByLabel('The bank’s bill (INR)').fill('0');
+  await todo.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: 'To do', exact: true })).toHaveCount(0);
+  expect(await appSql(page, "SELECT bank_bill FROM accounts WHERE id = 'card'")).toEqual([['2026-11-03:0']]);
+});

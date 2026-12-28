@@ -22,6 +22,18 @@ const RELEASES: Release[] = [
           'On phones, “At a glance” and To do now appear sooner when you open Copper.',
         ],
       },
+      {
+        title: 'Sync',
+        items: [
+          'If your Google sign-in runs out in the middle of a sync, Copper renews it and tries again by itself, instead of showing the sync as failed.',
+        ],
+      },
+      {
+        title: 'Fixes',
+        items: [
+          'You can now enter 0 as the bank’s bill for a card, for a statement where the bank asks for nothing.',
+        ],
+      },
     ],
   },
   {

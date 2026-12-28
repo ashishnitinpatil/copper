@@ -156,7 +156,8 @@ export function BankBill({ bill }: { bill: CardBill }) {
         className="mt-1.5 flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (minor !== null && minor > 0) void save(minor);
+          // Nothing due (refunds or a payment covered it) is a bill of 0.
+          if (minor !== null && minor >= 0) void save(minor);
         }}
       >
         <label htmlFor={id} className="text-[11px] text-slate-400">
@@ -170,7 +171,7 @@ export function BankBill({ bill }: { bill: CardBill }) {
           onChange={(e) => setValue(e.target.value)}
           className="w-28 rounded-md border border-slate-700 bg-slate-900/60 px-2 py-1 text-sm tabular-nums text-slate-50 focus:border-brand-400 focus:outline-none"
         />
-        <Button size="sm" type="submit" disabled={busy || minor === null || minor <= 0}>
+        <Button size="sm" type="submit" disabled={busy || minor === null || minor < 0}>
           Save
         </Button>
         {bill.bank !== null && (
@@ -185,7 +186,8 @@ export function BankBill({ bill }: { bill: CardBill }) {
     );
   }
   const edit = () => {
-    setValue(bill.amount > 0 ? String(fromMinor(bill.amount, cur)) : '');
+    // The bank's figure as given (0 included), else Copper's when there is one.
+    setValue(bill.bank !== null ? String(fromMinor(bill.bank, cur)) : bill.amount > 0 ? String(fromMinor(bill.amount, cur)) : '');
     setEditing(true);
   };
   if (bill.bank === null) {

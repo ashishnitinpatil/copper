@@ -29,7 +29,7 @@ import {
   type SyncProgress,
   type KnownPeer,
 } from './household';
-import { describeSyncError, isBookMissingError, isReauthError, isTransientSyncError } from './googleDrive';
+import { DriveError, describeSyncError, isBookMissingError, isReauthError, isTransientSyncError } from './googleDrive';
 import {
   backupBook,
   maybeScheduledBackup,
@@ -163,6 +163,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const lastErrorAt = useRef<number>(0);
   const lastStartedAt = useRef<number>(0);
   const quietFailures = useRef(0);
+  // A token Drive refused partway through a sync: the retry asks for a new one.
+  const rejectedToken = useRef<string | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (retryTimer.current) clearTimeout(retryTimer.current);
@@ -255,6 +257,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       setStopped(false);
       const stop = (stopper.current = new AbortController());
       const log = logSyncStart(reason ?? 'sync');
+      let usedToken: string | null = null;
       const onProgress = (p: SyncProgress) => {
         log.step(p.stage);
         setProgress(p);
@@ -272,7 +275,10 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         // Acquire the token up front. A failed/timed-out silent refresh returns
         // null — that's a "needs reconnect" situation, not a sync error, so show
         // the amber reconnect hint rather than a red failure.
-        const token = await auth.getGoogleAccessToken();
+        // After Drive refused the last one (401), ask for a new one.
+        const token = await auth.getGoogleAccessToken(rejectedToken.current ?? undefined);
+        rejectedToken.current = null;
+        usedToken = token;
         if (!token) {
           log.end('failed', 'Not signed in to Google');
           setStatus('signed-out');
@@ -315,7 +321,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           setStatus('idle');
           return;
         }
-        const transient = isTransientSyncError(e) || e instanceof BookBusyError;
+        // A sign-in that ran out partway through (a long download or upload): the
+        // retry asks for a fresh one, renewed without a click where it can be.
+        const expiredMidSync = e instanceof DriveError && e.status === 401;
+        if (expiredMidSync) rejectedToken.current = usedToken;
+        const transient = isTransientSyncError(e) || e instanceof BookBusyError || expiredMidSync;
         if (!isManual && transient && quietFailures.current < QUIET_RETRIES) {
           quietFailures.current++;
           log.end('retrying', describeSyncError(e));
