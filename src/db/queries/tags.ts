@@ -2,7 +2,7 @@ import type { DB } from '../wasm';
 import type { Tag } from '../types';
 import type { TransactionWithMeta } from './transactions';
 import { uuid } from '../uuid';
-import { nowIso } from '@/lib/dates';
+import { nowIso, toDateString } from '@/lib/dates';
 import { convert, type FxRates } from '@/lib/fx';
 import { logCreate, logUpdate, newBatchId, recordChange, snapshotEntity } from '../changeLog';
 
@@ -18,9 +18,13 @@ export interface TagInput {
 
 /** A tag plus its rolled-up spend, converted into the tag's own currency. */
 export interface TagWithSpend extends Tag {
+  /** Up to today, like budgets: later entries are scheduled, not spent. */
   expense_minor: number;
   income_minor: number;
+  /** Every tagged entry, transfers and later ones included. */
   tx_count: number;
+  /** Entries dated after today, not in the totals yet. */
+  later_count: number;
   /** Currencies of tagged amounts converted into the tag's currency (usually none). */
   converted_from: string[];
 }
@@ -40,8 +44,13 @@ export async function listTags(db: DB, includeArchived = false): Promise<Tag[]> 
   return db.execO<Tag>(sql);
 }
 
-export async function createTag(db: DB, input: TagInput): Promise<string> {
-  const id = uuid();
+/** The tag with this name, however it's capitalised. */
+export function tagNamed<T extends Pick<Tag, 'id' | 'name'>>(tags: T[], name: string): T | undefined {
+  const wanted = name.trim().toLowerCase();
+  return tags.find((t) => t.name.trim().toLowerCase() === wanted);
+}
+
+export async function createTag(db: DB, input: TagInput, id = uuid()): Promise<string> {
   await db.exec(
     `INSERT INTO tags (id, name, color, icon, starts_on, ends_on, budget_minor, currency, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -87,6 +96,12 @@ export async function archiveTag(db: DB, id: string): Promise<void> {
   await logUpdate(db, 'tag', id, before);
 }
 
+export async function restoreTag(db: DB, id: string): Promise<void> {
+  const before = await snapshotEntity(db, 'tag', id);
+  await db.exec('UPDATE tags SET archived_at = NULL WHERE id = ?', [id]);
+  await logUpdate(db, 'tag', id, before);
+}
+
 // --- Links -----------------------------------------------------------------
 
 export interface TxTagLink {
@@ -105,6 +120,20 @@ export async function getTagIdsForTransaction(db: DB, txId: string): Promise<str
     [txId],
   );
   return rows.map((r) => r.tag_id);
+}
+
+/**
+ * Tags on an entry being added, inside its own transaction: part of adding it,
+ * not a change to it. Leaves out any archived or removed since they were picked.
+ */
+export async function tagNewEntry(tx: Pick<DB, 'exec'>, txId: string, tagIds: string[] = []): Promise<void> {
+  for (const tagId of tagIds) {
+    await tx.exec(
+      `INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id, created_at)
+       SELECT ?, id, ? FROM tags WHERE id = ? AND archived_at IS NULL`,
+      [txId, nowIso(), tagId],
+    );
+  }
 }
 
 /** Replace a transaction's tag set with exactly `tagIds` (diff insert/delete). */
@@ -173,6 +202,7 @@ interface TagSpendRow {
   tag_id: string;
   kind: string;
   currency: string;
+  later: number;
   total: number;
   cnt: number;
 }
@@ -189,26 +219,29 @@ export async function listTagsWithSpend(
 ): Promise<TagWithSpend[]> {
   const tags = await listTags(db, includeArchived);
   const rows = await db.execO<TagSpendRow>(
-    `SELECT tt.tag_id AS tag_id, t.kind AS kind, a.currency AS currency,
+    `SELECT tt.tag_id AS tag_id, t.kind AS kind, a.currency AS currency, t.occurred_on > ? AS later,
             SUM(ABS(t.amount_minor)) AS total, COUNT(*) AS cnt
      FROM transaction_tags tt
      JOIN transactions t ON t.id = tt.transaction_id
      JOIN accounts a ON a.id = t.account_id
-     WHERE t.kind IN ('expense', 'income')
-     GROUP BY tt.tag_id, t.kind, a.currency`,
+     GROUP BY tt.tag_id, t.kind, a.currency, later`,
+    [toDateString()],
   );
-  const byTag = new Map<string, { expense: number; income: number; count: number; from: Set<string> }>();
+  const byTag = new Map<string, { expense: number; income: number; count: number; later: number; from: Set<string> }>();
   const cur = new Map(tags.map((t) => [t.id, t.currency]));
   for (const r of rows) {
     const target = cur.get(r.tag_id);
     if (!target) continue; // archived/filtered tag
-    const agg = byTag.get(r.tag_id) ?? { expense: 0, income: 0, count: 0, from: new Set<string>() };
+    const agg = byTag.get(r.tag_id) ?? { expense: 0, income: 0, count: 0, later: 0, from: new Set<string>() };
+    byTag.set(r.tag_id, agg);
+    agg.count += r.cnt;
+    if (r.later) agg.later += r.cnt;
+    // Moving money between accounts isn't spending it.
+    if (r.later || r.kind === 'transfer') continue;
     const conv = convert(r.total, r.currency, target, defaultCurrency, fxRates);
     if (r.currency !== target) agg.from.add(r.currency);
     if (r.kind === 'expense') agg.expense += conv;
     else agg.income += conv;
-    agg.count += r.cnt;
-    byTag.set(r.tag_id, agg);
   }
   return tags.map((t) => {
     const agg = byTag.get(t.id);
@@ -217,6 +250,7 @@ export async function listTagsWithSpend(
       expense_minor: agg?.expense ?? 0,
       income_minor: agg?.income ?? 0,
       tx_count: agg?.count ?? 0,
+      later_count: agg?.later ?? 0,
       converted_from: agg ? [...agg.from] : [],
     };
   });
@@ -231,7 +265,7 @@ interface TagCategoryRow {
   total: number;
 }
 
-/** Expense breakdown by category for a single tag, in the tag's currency. */
+/** Expense breakdown by category for a single tag, in the tag's currency, up to today. */
 export async function getTagCategorySpend(
   db: DB,
   tagId: string,
@@ -247,9 +281,9 @@ export async function getTagCategorySpend(
      JOIN transactions t ON t.id = tt.transaction_id
      JOIN accounts a ON a.id = t.account_id
      LEFT JOIN categories c ON c.id = t.category_id
-     WHERE tt.tag_id = ? AND t.kind = 'expense'
+     WHERE tt.tag_id = ? AND t.kind = 'expense' AND t.occurred_on <= ?
      GROUP BY c.id, a.currency`,
-    [tagId],
+    [tagId, toDateString()],
   );
   const map = new Map<string, TagCategorySpend>();
   for (const r of rows) {

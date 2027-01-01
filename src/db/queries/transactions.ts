@@ -7,6 +7,7 @@ import { fuzzyScore } from '@/lib/fuzzy';
 import { parseAmount, getCurrency } from '@/lib/money';
 import type { PastNote } from '@/lib/noteSuggestions';
 import { followPlanTransaction } from './cardPlans';
+import { tagNewEntry } from './tags';
 
 export interface TransactionInput {
   account_id: string;
@@ -164,7 +165,7 @@ async function snapshotIn(tx: Parameters<Parameters<DB['tx']>[0]>[0], id: string
   return row;
 }
 
-export async function createTransaction(db: DB, input: TransactionInput): Promise<string> {
+export async function createTransaction(db: DB, input: TransactionInput, tagIds: string[] = []): Promise<string> {
   const id = uuid();
   const signedAmount = input.kind === 'expense' ? -Math.abs(input.amount_minor) : Math.abs(input.amount_minor);
   // The entry and its Activity line in one write: saved the moment it's in,
@@ -187,6 +188,7 @@ export async function createTransaction(db: DB, input: TransactionInput): Promis
         nowIso(),
       ],
     );
+    await tagNewEntry(tx, id, tagIds);
     await logCreateSnapshot(db, 'transaction', id, await snapshotIn(tx, id), { exec: tx });
   });
   return id;
@@ -209,7 +211,7 @@ export async function listEntriesBetween(
 }
 
 /** Add many entries at once, as one change in the Activity log (and one Undo). */
-export async function createTransactions(db: DB, inputs: TransactionInput[]): Promise<string[]> {
+export async function createTransactions(db: DB, inputs: TransactionInput[], tagIds: string[] = []): Promise<string[]> {
   const ids = inputs.map(() => uuid());
   const now = nowIso();
   await db.tx(async (tx) => {
@@ -220,6 +222,7 @@ export async function createTransactions(db: DB, inputs: TransactionInput[]): Pr
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [ids[i], input.account_id, input.category_id, amount, input.kind, input.occurred_on ?? toDateString(), input.note ?? null, now],
       );
+      await tagNewEntry(tx, ids[i], tagIds);
     }
   });
   const log = { batchId: ids.length > 1 ? newBatchId() : null, source: 'bulk-add' };
@@ -363,7 +366,8 @@ export async function listTransactions(
     where.push('t.occurred_on <= ?');
     params.push(filter.dateTo);
   }
-  if (!showsBothLegs(filter)) where.push(ONE_ROW_PER_TRANSFER);
+  // One asked for by id is wanted whichever side of a transfer it is.
+  if (!filter.id && !showsBothLegs(filter)) where.push(ONE_ROW_PER_TRANSFER);
   if (hidesTransfers(filter)) where.push("t.kind != 'transfer'");
   const withParts = foldsParts(filter);
   if (withParts) where.push(NOT_A_LISTED_PART);

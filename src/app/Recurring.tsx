@@ -5,6 +5,8 @@ import { Card, EmptyState } from '@/components/ui/Card';
 import { CategoryCoin } from '@/components/ui/CategoryCoin';
 import { Combobox } from '@/components/ui/Combobox';
 import { AskFirstField } from '@/components/AskFirstField';
+import { TagField } from '@/components/TagField';
+import { TagChip } from '@/components/ui/TagPicker';
 import { DateField, friendlyDate } from '@/components/ui/DateField';
 import { InfoHint } from '@/components/ui/InfoHint';
 import { Input, Select } from '@/components/ui/Input';
@@ -22,7 +24,8 @@ import {
   updateRecurringRule,
   type RecurringTemplate,
 } from '@/db/queries/recurring';
-import type { Account, Category, RecurringRule } from '@/db/types';
+import { listTags } from '@/db/queries/tags';
+import type { Account, Category, RecurringRule, Tag } from '@/db/types';
 import { formatMoney, fromMinor, parseAmount } from '@/lib/money';
 import { toDateString } from '@/lib/dates';
 import { FREQUENCY_OPTIONS, MONTHLY, editedRule, frequencyOf, ruleStarting } from '@/features/recurring/frequencies';
@@ -44,12 +47,16 @@ export function RecurringList() {
     deps: ['categories'],
   });
 
+  const tagsState = useQuery<Tag[]>(useCallback((d) => listTags(d), []), { deps: ['tags'], cacheKey: 'tags' });
+
   const rules = rulesState.data ?? [];
   useOpenFromLink('edit', rulesState.data, setEditing);
   const accounts = accountsState.data ?? [];
   const categories = categoriesState.data ?? [];
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+
+  const tagMap = useMemo(() => new Map((tagsState.data ?? []).map((t) => [t.id, t])), [tagsState.data]);
 
   const active = rules.filter((r) => !r.archived_at);
   const stopped = rules.filter((r) => r.archived_at);
@@ -89,7 +96,7 @@ export function RecurringList() {
                       {cat?.name ?? 'Uncategorized'}
                       {tpl.note && <span className="text-slate-500"> · {tpl.note}</span>}
                     </div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                       <Repeat className="h-3 w-3" />
                       {repeatLabel(frequencyOf(rule.rrule)).replace(/^./, (c) => c.toUpperCase())} · next{' '}
                       {friendlyDate(rule.next_run_on)}
@@ -101,6 +108,10 @@ export function RecurringList() {
                           {acct.name}
                         </>
                       )}
+                      {tpl.tags?.map((id) => {
+                        const tag = tagMap.get(id);
+                        return tag && <TagChip key={id} tag={tag} />;
+                      })}
                     </div>
                   </div>
                   <span
@@ -169,6 +180,7 @@ function RecurringFormModal({ open, existing, onClose, accounts, categories }: R
   const [freq, setFreq] = useState(MONTHLY);
   const [startDate, setStartDate] = useState('');
   const [ask, setAsk] = useState(false);
+  const [tagIds, setTagIds] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
 
   const filteredCats = useMemo(() => categories.filter((c) => c.kind === kind), [categories, kind]);
@@ -191,6 +203,7 @@ function RecurringFormModal({ open, existing, onClose, accounts, categories }: R
       setFreq(frequencyOf(existing.rrule));
       setStartDate(existing.next_run_on);
       setAsk(!!tpl.ask);
+      setTagIds(new Set(tpl.tags));
     } else if (open) {
       setKind('expense');
       setAccountId(accounts.find((a) => a.is_main)?.id ?? accounts[0]?.id ?? '');
@@ -200,6 +213,7 @@ function RecurringFormModal({ open, existing, onClose, accounts, categories }: R
       setFreq(MONTHLY);
       setStartDate(toDateString());
       setAsk(false);
+      setTagIds(new Set());
     }
   }
 
@@ -219,6 +233,7 @@ function RecurringFormModal({ open, existing, onClose, accounts, categories }: R
           kind,
           note: note.trim() || null,
           ...(ask ? { ask: true } : {}),
+          ...(tagIds.size ? { tags: [...tagIds] } : {}),
         },
         rrule: existing ? editedRule(existing, startDate, freq) : ruleStarting(startDate, freq),
         next_run_on: startDate,
@@ -307,6 +322,7 @@ function RecurringFormModal({ open, existing, onClose, accounts, categories }: R
           </div>
         </div>
         <Input label="Note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
+        <TagField selected={tagIds} onChange={setTagIds} />
         <AskFirstField checked={ask} onChange={setAsk} />
         <div className="flex items-center justify-between gap-2 pt-2">
           {existing ? (

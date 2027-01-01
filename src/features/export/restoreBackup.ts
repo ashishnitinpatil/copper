@@ -178,11 +178,12 @@ export function planRestore(backup: BackupFile, newId: () => string = uuid): Sta
       // ids too, or every entry it adds lands in an account that no longer exists.
       // A rule whose account is gone is dropped like any other orphan.
       if (table === 'recurring_rules' && typeof row.template_json === 'string') {
-        const tpl = JSON.parse(row.template_json) as { account_id?: string; category_id?: string | null };
+        const tpl = JSON.parse(row.template_json) as { account_id?: string; category_id?: string | null; tags?: string[] };
         const accountId = tpl.account_id && idMaps.accounts.get(tpl.account_id);
         if (!accountId) continue;
         const categoryId = tpl.category_id ? (idMaps.categories.get(tpl.category_id) ?? null) : null;
-        values.template_json = JSON.stringify({ ...tpl, account_id: accountId, category_id: categoryId });
+        const tags = tpl.tags?.flatMap((t) => idMaps.tags.get(t) ?? []);
+        values.template_json = JSON.stringify({ ...tpl, account_id: accountId, category_id: categoryId, ...(tags ? { tags } : {}) });
       }
 
       // Drop orphans: a required parent that vanished in the remap. A plan that

@@ -3,6 +3,7 @@ import type { RecurringRule, TransactionKind } from '../types';
 import { uuid } from '../uuid';
 import { nowIso, toDateString } from '@/lib/dates';
 import { logCreate, logUpdate, snapshotEntity } from '../changeLog';
+import { tagNewEntry } from './tags';
 import { dueOccurrences, occurrenceAfter } from '@/features/recurring/frequencies';
 
 export interface RecurringTemplate {
@@ -17,6 +18,8 @@ export interface RecurringTemplate {
    * regularly but not always the same, like a salary or paying a cook.
    */
   ask?: boolean;
+  /** Put on every entry it adds. */
+  tags?: string[];
 }
 
 export interface RecurringRuleInput {
@@ -97,12 +100,15 @@ export async function materializeDueRecurrences(db: DB): Promise<number> {
         // merges them into one row instead of keeping two duplicates. OR IGNORE
         // keeps a re-run on the same device idempotent.
         const txId = occurrenceId(rule.id, occDate);
+        // Already here (its start was moved back): its tags may have been changed since.
+        const had = (await tx.execO('SELECT 1 FROM transactions WHERE id = ?', [txId])).length > 0;
         const signedAmount = tpl.kind === 'expense' ? -Math.abs(tpl.amount_minor) : Math.abs(tpl.amount_minor);
         await tx.exec(
           `INSERT OR IGNORE INTO transactions (id, account_id, category_id, amount_minor, kind, occurred_on, note, recurring_id, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [txId, tpl.account_id, tpl.category_id, signedAmount, tpl.kind, occDate, tpl.note, rule.id, nowIso()],
         );
+        if (!had) await tagNewEntry(tx, txId, tpl.tags);
         created++;
       }
 
@@ -174,11 +180,14 @@ export async function settleWaiting(
   await db.tx(async (tx) => {
     if (txId) {
       const amount = Math.abs(add!.amountMinor);
+      // The other phone may have added it already, and its tags been changed since.
+      const had = (await tx.execO('SELECT 1 FROM transactions WHERE id = ?', [txId])).length > 0;
       await tx.exec(
         `INSERT OR IGNORE INTO transactions (id, account_id, category_id, amount_minor, kind, occurred_on, note, recurring_id, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [txId, tpl.account_id, tpl.category_id, tpl.kind === 'expense' ? -amount : amount, tpl.kind, date, tpl.note, rule.id, nowIso()],
       );
+      if (!had) await tagNewEntry(tx, txId, tpl.tags);
     }
     await tx.exec(
       `UPDATE recurring_rules SET next_run_on = COALESCE(?, next_run_on), last_run_on = ?,

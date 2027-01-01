@@ -373,6 +373,8 @@ function describeRecurring(L: Lookups, entry: DescribableEntry): Description {
       if (before[k] !== after[k]) diff[k] = { old: before[k], new: after[k] };
     }
     out.push(...txChanges(L, after, diff));
+    const tags = [before, after].map((t) => joinList(tagNames(L, t.tags)));
+    if (tags[0] !== tags[1]) out.push({ label: 'Tags', from: orNone(tags[0]), to: orNone(tags[1]) });
   }
   if (changes.rrule) {
     out.push({ label: 'Repeats', from: capital(repeatLabel(changes.rrule.old)), to: capital(repeatLabel(changes.rrule.new)) });

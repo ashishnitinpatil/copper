@@ -3,9 +3,10 @@ import { createBudget } from '@/db/queries/budgets';
 import { createCardPlan } from '@/db/queries/cardPlans';
 import { createRecurringRule } from '@/db/queries/recurring';
 import { setSetting, SETTINGS_KEYS } from '@/db/queries/settings';
+import { bulkAddTag, createTag } from '@/db/queries/tags';
 import { addDays, parseDateString, toDateString } from '@/lib/dates';
 
-// The made-up household behind "Try with sample data" and the landing page's
+// The made-up household behind "Try the demo" and the landing page's
 // screenshots: two people, half a year of ordinary spending up to today, and
 // one of everything Copper keeps track of.
 
@@ -143,9 +144,11 @@ export async function addSampleData(db: DB): Promise<void> {
     add(lately(), 'checking', 'Bills & Utilities', -7840, 'Electricity');
   }
   // A weekend away, paid in euros.
-  add(on(1, 19), 'euro', 'Travel', -14200, 'Hotel in Lisbon');
-  add(on(1, 20), 'euro', 'Eating out', -3650, 'Dinner by the river');
-  add(on(1, 20), 'euro', 'Travel', -1800, 'Tram passes');
+  const weekend = [
+    add(on(1, 19), 'euro', 'Travel', -14200, 'Hotel in Lisbon')!,
+    add(on(1, 20), 'euro', 'Eating out', -3650, 'Dinner by the river')!,
+    add(on(1, 20), 'euro', 'Travel', -1800, 'Tram passes')!,
+  ];
 
   // Two things bought on the card and paid in instalments.
   const laptop = add(on(3, 10), 'card', 'Shopping', -144000, 'New laptop')!;
@@ -190,6 +193,10 @@ export async function addSampleData(db: DB): Promise<void> {
     }
   });
 
+  const trip = await createTag(db, {
+    name: 'Lisbon weekend', icon: '✈️', color: '#0ea5e9', starts_on: date(on(1, 19)), ends_on: date(on(1, 20)), budget_minor: 25000, currency: 'EUR',
+  });
+  await bulkAddTag(db, weekend.map((r) => r.id), trip);
   for (const { row, months } of plans) {
     await createCardPlan(db, {
       card_id: 'card', transaction_id: row.id, principal_minor: -row.amount_minor, months, rate_bp: 0, method: 'reducing',
@@ -201,7 +208,7 @@ export async function addSampleData(db: DB): Promise<void> {
   }
   const repeat = (next: string, category: string, minor: number, note: string, ask = false) =>
     createRecurringRule(db, {
-      template: { account_id: 'checking', category_id: names.get(category)!, amount_minor: minor, kind: minor < 0 ? 'expense' : 'income', note, ask },
+      template: { account_id: 'checking', category_id: names.get(category)!, amount_minor: Math.abs(minor), kind: minor < 0 ? 'expense' : 'income', note, ask },
       rrule: `DTSTART:${next.replace(/-/g, '')}T000000Z\nFREQ=MONTHLY;INTERVAL=1`,
       next_run_on: next,
     });

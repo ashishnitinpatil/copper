@@ -174,6 +174,20 @@ describe('planRestore', () => {
     ]);
   });
 
+  it('points a recurring rule’s tags at the new ones, dropping any that are gone', () => {
+    const stmts = planRestore(
+      makeBackup({
+        ...GRAPH,
+        recurring_rules: [
+          { id: 'r1', template_json: JSON.stringify({ account_id: 'a1', category_id: null, tags: [GRAPH.tags[0].id, 'gone'] }), rrule: 'FREQ=MONTHLY', next_run_on: '2026-07-01' },
+        ],
+      }),
+      counter(),
+    );
+    const [rule] = decodeInserts(stmts, 'recurring_rules').map((r) => JSON.parse(r.template_json as string));
+    expect(rule.tags).toEqual(['n8']);
+  });
+
   it('keeps a null nullable foreign key as null', () => {
     const stmts = planRestore(makeBackup(GRAPH), counter());
     const food = decodeInserts(stmts, 'categories').find((o) => o.name === 'Food')!;

@@ -4,6 +4,7 @@ import { Plus, Sparkles, X } from 'lucide-react';
 import { PageShell } from './PageShell';
 import { useDefaultCurrency } from './AppSettingsProvider';
 import { Button } from '@/components/ui/Button';
+import { TagField } from '@/components/TagField';
 import { useDB } from '@/db/DBProvider';
 import { useQuery } from '@/db/useQuery';
 import { listAccounts } from '@/db/queries/accounts';
@@ -41,6 +42,7 @@ interface Row {
 }
 
 const DRAFT_KEY = 'copper-add-several-draft';
+const DRAFT_TAGS_KEY = 'copper-add-several-tags';
 const COLUMNS = ['date', 'amount', 'kind', 'account', 'category', 'note'] as const;
 let nextKey = 1;
 
@@ -65,6 +67,15 @@ function readDraft(): Row[] | null {
     return rows.map((r) => ({ ...r, key: nextKey++ }));
   } catch {
     return null;
+  }
+}
+
+function readDraftTags(): string[] {
+  try {
+    const ids = JSON.parse(localStorage.getItem(DRAFT_TAGS_KEY) ?? '[]');
+    return Array.isArray(ids) ? ids : [];
+  } catch {
+    return [];
   }
 }
 
@@ -99,6 +110,8 @@ export function AddSeveral() {
     '';
 
   const [rows, setRows] = useState<Row[]>(() => readDraft() ?? [blankRow()]);
+  /** Put on every row. */
+  const [tagIds, setTagIds] = useState<Set<string>>(() => new Set(readDraftTags()));
   const [pasteText, setPasteText] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<{ ids: string[]; accountId: string | null } | null>(null);
@@ -119,12 +132,17 @@ export function AddSeveral() {
   // Kept on this device until saved, so leaving the page loses nothing.
   useEffect(() => {
     try {
-      if (rows.every(isBlank)) localStorage.removeItem(DRAFT_KEY);
-      else localStorage.setItem(DRAFT_KEY, JSON.stringify(rows));
+      if (rows.every(isBlank)) {
+        localStorage.removeItem(DRAFT_KEY);
+        localStorage.removeItem(DRAFT_TAGS_KEY);
+      } else {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(rows));
+        localStorage.setItem(DRAFT_TAGS_KEY, JSON.stringify([...tagIds]));
+      }
     } catch {
       /* private mode: the draft just isn't kept */
     }
-  }, [rows]);
+  }, [rows, tagIds]);
 
   const accountOf = (r: Row) => accounts.find((a) => a.id === r.accountId) ?? null;
   const problems = (r: Row): Set<(typeof COLUMNS)[number]> => {
@@ -277,7 +295,9 @@ export function AddSeveral() {
           occurred_on: r.date,
           note: r.note.trim() || null,
         })),
+        [...tagIds],
       );
+      setTagIds(new Set());
       const one = new Set(filled.map((r) => r.accountId));
       setSaved({ ids, accountId: one.size === 1 ? filled[0].accountId : null });
       const last = filled.at(-1)!;
@@ -525,6 +545,10 @@ export function AddSeveral() {
         <Button size="sm" variant="ghost" onClick={() => addRow()}>
           <Plus size={14} aria-hidden /> Add a row
         </Button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-sm text-slate-400">
+        Tag all of these: <TagField compact selected={tagIds} onChange={setTagIds} />
       </div>
 
       <div className="sticky bottom-20 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/95 p-3 backdrop-blur lg:bottom-4">

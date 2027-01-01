@@ -21,8 +21,8 @@ import { NoteSuggestions, usePastNotes } from '@/components/NoteSuggestions';
 import { Modal } from '@/components/ui/Modal';
 import { archiveRecurringRule, createRecurringRule, occurrenceId, settleWaiting } from '@/db/queries/recurring';
 import { AskFirstField } from '@/components/AskFirstField';
-import { listTags, setTransactionTags } from '@/db/queries/tags';
-import { TagPicker } from '@/components/ui/TagPicker';
+import { listTags } from '@/db/queries/tags';
+import { TagField } from '@/components/TagField';
 import type { Account, Category, CategoryKind, Tag } from '@/db/types';
 import { formatMoney, fromMinor, getCurrency, parseAmount } from '@/lib/money';
 import { addDays, toDateString } from '@/lib/dates';
@@ -163,15 +163,7 @@ export function QuickEntry() {
 
   const accounts = accountsState.data ?? [];
   const allCategories = categoriesState.data ?? [];
-  const tags = tagsState.data ?? [];
-
-  const toggleTag = (id: string) =>
-    setSelectedTags((cur) => {
-      const next = new Set(cur);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const chosenTags = (tagsState.data ?? []).filter((t) => selectedTags.has(t.id));
 
   useEffect(() => {
     if (accountId) return;
@@ -385,7 +377,8 @@ export function QuickEntry() {
     setCommitting(true);
     try {
       const cat = byId.get(categoryId);
-      const amountLabel = `${cat?.name ?? 'Saved'}  ${formatMoney(minor!, currency)}`;
+      const amountLabel = [`${cat?.name ?? 'Saved'}  ${formatMoney(minor!, currency)}`, ...chosenTags.map((t) => t.name)].join(' · ');
+      const tagIds = [...selectedTags];
       if (repeat) {
         // A repeating entry is a recurring rule starting on the chosen date;
         // creating it adds that first occurrence too when it's already due.
@@ -397,6 +390,7 @@ export function QuickEntry() {
             kind: mode,
             note: note.trim() || null,
             ...(askFirst ? { ask: true } : {}),
+            ...(tagIds.length ? { tags: tagIds } : {}),
           },
           rrule: ruleStarting(occurredOn, repeat),
           next_run_on: occurredOn,
@@ -405,7 +399,6 @@ export function QuickEntry() {
         // Asks first from the next date on: this one's amount was just typed.
         if (askFirst && due) await settleWaiting(db, ruleId, occurredOn, { amountMinor: minor! });
         const txId = due ? occurrenceId(ruleId, occurredOn) : null;
-        if (txId && selectedTags.size > 0) await setTransactionTags(db, txId, [...selectedTags]);
         const freq = FREQUENCY_OPTIONS.find((f) => f.rrule === repeat)?.label.toLowerCase() ?? 'repeating';
         showSaved(
           { label: `${amountLabel}, ${freq}${due ? '' : ` from ${friendlyDate(occurredOn)}`}`, txId, ruleId },
@@ -413,17 +406,18 @@ export function QuickEntry() {
         );
         return;
       }
-      const txId = await createTransaction(db, {
-        account_id: account.id,
-        category_id: categoryId,
-        amount_minor: minor!,
-        kind: mode,
-        occurred_on: occurredOn,
-        note: note.trim() || null,
-      });
-      if (selectedTags.size > 0) {
-        await setTransactionTags(db, txId, [...selectedTags]);
-      }
+      const txId = await createTransaction(
+        db,
+        {
+          account_id: account.id,
+          category_id: categoryId,
+          amount_minor: minor!,
+          kind: mode,
+          occurred_on: occurredOn,
+          note: note.trim() || null,
+        },
+        tagIds,
+      );
       if (offerInstalments && instalments) {
         navigate(`/transactions?entry=${encodeURIComponent(txId)}&plan=1`);
         return;
@@ -793,6 +787,8 @@ export function QuickEntry() {
               Pay in instalments (you’ll set up the plan next)
             </label>
           )}
+          {/* Above the keypad: they stay on for the next entry, so they have to be in view. */}
+          {mode !== 'transfer' && <TagField compact selected={selectedTags} onChange={setSelectedTags} />}
           <div className="grid grid-cols-4 gap-2">
             {KEYS.map((k, i) => (
               <button
@@ -824,12 +820,6 @@ export function QuickEntry() {
             </div>
           )}
 
-          {tags.length > 0 && mode !== 'transfer' && (
-            <div className="space-y-1.5">
-              <div className="text-xs uppercase tracking-wider text-slate-500">Tags (optional)</div>
-              <TagPicker tags={tags} selected={selectedTags} onToggle={toggleTag} />
-            </div>
-          )}
         </section>
 
         {mode === 'transfer' ? (

@@ -25,6 +25,15 @@ const RELEASES: Release[] = [
         ],
       },
       {
+        title: 'Tags',
+        items: [
+          'Make a new tag while you’re adding an expense. The tags you’ve picked now show above the keypad, so you can see which ones stay on for the next entry.',
+          'Repeating entries keep their tags each time, and you can tag everything in Add several at once.',
+          'For a trip with dates, pick which entries from those days were part of it, instead of tagging all of them, rent included.',
+          'Tap an entry in a tag to open it, see what’s left of a tag’s budget, and bring back tags you’ve archived.',
+        ],
+      },
+      {
         title: 'Importing a CSV file',
         items: [
           'Bring in a spreadsheet, your bank’s download or another app’s export from Settings › Your data. It needs only a date and an amount, and there’s a template to start from.',

@@ -36,7 +36,8 @@ import {
   getTagIdsForTransaction,
   setTransactionTags,
 } from '@/db/queries/tags';
-import { TagChip, TagPicker } from '@/components/ui/TagPicker';
+import { TagChip } from '@/components/ui/TagPicker';
+import { TagField } from '@/components/TagField';
 import { EntityHistory } from './Activity';
 import { InstalmentPlanSection, PlanIncomplete, usePlanDeleteWarning, type PendingPlan } from './InstalmentPlanSection';
 import { TransferModal } from './TransferModal';
@@ -975,7 +976,6 @@ export function Transactions() {
         existing={editing?.kind === 'transfer' || (editing && isLoanPayment(editing)) ? null : editing}
         accounts={accountsQuery.data ?? []}
         categories={categoriesQuery.data ?? []}
-        tags={tagsQuery.data ?? []}
         planFirst={planFirst}
         onClose={() => {
           setEditing(null);
@@ -1063,13 +1063,12 @@ interface EditModalProps {
   existing: TransactionWithMeta | null;
   accounts: import('@/db/types').Account[];
   categories: import('@/db/types').Category[];
-  tags: Tag[];
   /** Open with the instalment plan form showing. */
   planFirst?: boolean;
   onClose: () => void;
 }
 
-function EditTransactionModal({ open, existing, accounts, categories, tags, planFirst, onClose }: EditModalProps) {
+function EditTransactionModal({ open, existing, accounts, categories, planFirst, onClose }: EditModalProps) {
   const db = useDB();
   const [form, setForm] = useState({
     account_id: '',
@@ -1113,14 +1112,6 @@ function EditTransactionModal({ open, existing, accounts, categories, tags, plan
     if (open && existing) getTagIdsForTransaction(db, existing.id).then((ids) => setTagIds(new Set(ids)));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per entry, not per list refresh
   }, [open, existing?.id, db]);
-
-  const toggleTag = (id: string) =>
-    setTagIds((cur) => {
-      const next = new Set(cur);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
 
   if (!existing) {
     return <Modal open={open} onClose={onClose} />;
@@ -1220,12 +1211,7 @@ function EditTransactionModal({ open, existing, accounts, categories, tags, plan
           onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
         />
         <NoteSuggestions notes={noteSuggestions} onPick={(note) => setForm((f) => ({ ...f, note }))} />
-        {tags.length > 0 && (
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium uppercase tracking-wide text-slate-400">Tags</label>
-            <TagPicker tags={tags} selected={tagIds} onToggle={toggleTag} />
-          </div>
-        )}
+        <TagField selected={tagIds} onChange={setTagIds} />
         {(() => {
           // Saved as a purchase on a card: it can be paid back in instalments.
           const card = accounts.find((a) => a.id === existing.account_id);

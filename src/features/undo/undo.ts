@@ -154,6 +154,7 @@ export async function undoLast(db: DB, defaultCurrency: string): Promise<UndoRes
           // Its occurrences were added along with it, without their own log rows.
           const added = await tx.execO<Row>('SELECT * FROM transactions WHERE recurring_id = ?', [r.entity_id]);
           for (const t of added) {
+            await tx.exec('DELETE FROM transaction_tags WHERE transaction_id = ?', [t.id]);
             await tx.exec('DELETE FROM transactions WHERE id = ?', [t.id]);
             await recordChange(db, 'transaction', String(t.id), 'delete', { before: t }, opts);
           }

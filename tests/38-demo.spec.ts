@@ -20,6 +20,9 @@ test('the sample opens from the home page, shows what Copper does, and keeps not
   await page.getByRole('link', { name: 'Activity', exact: true }).first().click();
   await expect(main.getByText('Sam', { exact: true }).first()).toBeVisible();
 
+  await page.getByRole('link', { name: 'Tags', exact: true }).first().click();
+  await expect(main.getByText('€53.50 left')).toBeVisible();
+
   // Nothing of theirs to undo yet; what they do can be.
   const entries = async () => ((await appSql(page, 'SELECT COUNT(*) FROM transactions')) as number[][])[0][0];
   const before = await entries();
@@ -38,6 +41,12 @@ test('the sample opens from the home page, shows what Copper does, and keeps not
   await page.reload();
   await expect(page.getByRole('region', bar)).toBeVisible();
   expect(await entries()).toBe(before);
+
+  // A repeating entry can be changed like any other.
+  await page.goto('/transactions?view=recurring');
+  await main.locator('li', { hasText: 'Water bill' }).getByRole('button').click();
+  await expect(page.getByRole('dialog').getByLabel('Amount')).toHaveValue('42');
+  await page.keyboard.press('Escape');
 
   // Off in the sample: anything that would reach Google, a file or the person's own data.
   await page.goto('/settings');

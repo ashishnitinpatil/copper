@@ -1,7 +1,12 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import type { Tag } from '@/db/types';
 import { Glyph } from '@/components/ui/Glyph';
+
+export const TAG_COLORS = [
+  '#ef4444', '#f97316', '#f59e0b', '#84cc16', '#22c55e', '#10b981',
+  '#06b6d4', '#0ea5e9', '#3b82f6', '#8b5cf6', '#a855f7', '#ec4899',
+];
 
 const DEFAULT_DOT = '#94a3b8'; // slate-400, for tags without a color
 
@@ -30,11 +35,12 @@ interface TagPickerProps {
   selected: Set<string>;
   onToggle: (id: string) => void;
   className?: string;
+  /** After the chips, in line with them. */
+  children?: ReactNode;
 }
 
 /** Multi-select toggle chips. Tapping a chip adds/removes that tag. */
-export function TagPicker({ tags, selected, onToggle, className = '' }: TagPickerProps) {
-  if (tags.length === 0) return null;
+export function TagPicker({ tags, selected, onToggle, className = '', children }: TagPickerProps) {
   return (
     <div className={`flex flex-wrap gap-1.5 ${className}`}>
       {tags.map((t) => {
@@ -64,6 +70,7 @@ export function TagPicker({ tags, selected, onToggle, className = '' }: TagPicke
           </button>
         );
       })}
+      {children}
     </div>
   );
 }
