@@ -35,7 +35,9 @@ test.describe('Landing', () => {
     await expect(page).toHaveURL(/\/changelog$/);
     await expect(page.getByRole('heading', { name: 'What’s new', level: 1 })).toBeVisible();
     const releases = page.getByRole('region');
-    await expect(releases.first().getByRole('heading', { level: 2 })).toContainText('2026');
+    await expect(releases.first().getByRole('heading', { level: 2 })).toBeVisible();
+    const [newest, before] = await releases.getByRole('heading', { level: 2 }).allInnerTexts();
+    expect(Date.parse(newest)).toBeGreaterThan(Date.parse(before));
     await expect(page.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/ashishnitinpatil/copper');
     expect(await page.evaluate(() => indexedDB.databases().then((d) => d.length))).toBe(0);
   });

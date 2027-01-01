@@ -10,6 +10,8 @@ import {
   ArrowRight,
   Repeat,
   History,
+  Zap,
+  Bot,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -20,68 +22,77 @@ import type { LucideIcon } from 'lucide-react';
 interface Feature {
   icon: LucideIcon;
   title: string;
-  desc: string;
-  tag: string;
+  desc: React.ReactNode;
 }
 
 // Only things Copper genuinely does today — no aspirational claims.
 const FEATURES: Feature[] = [
   {
+    icon: Zap,
+    title: 'Adding takes a few taps',
+    desc: 'Type the amount, tap a category, done. Expenses, income and moving money between your accounts.',
+  },
+  {
     icon: ShieldCheck,
-    title: 'Private by design',
-    desc: 'Your data stays on your device. We never receive it: there’s no Copper server to send it to.',
-    tag: 'yours alone',
+    title: 'No bank login',
+    desc: 'Copper never connects to your bank. What you enter is kept on your device, and in your own Google Drive if you turn on sync.',
   },
   {
     icon: CloudUpload,
     title: 'The same on every device',
     desc: 'Connect your Google Drive and Copper keeps a copy there, so your phone and laptop show the same entries.',
-    tag: 'your Drive',
   },
   {
     icon: Coins,
     title: 'Multi-currency',
     desc: 'Hold accounts in different currencies, each with its own clear total.',
-    tag: 'any currency',
   },
   {
     icon: LineChart,
     title: 'Budgets & cashflow',
     desc: 'Set monthly budgets, and see where your balance is heading over the next 30, 60 or 90 days.',
-    tag: 'plan ahead',
   },
   {
     icon: Repeat,
     title: 'Repeating entries',
     desc: 'Rent and subscriptions add themselves on the day. For amounts that change, like a water bill or a cook’s pay, Copper asks first: add the real amount, or skip it.',
-    tag: 'set once',
   },
   {
     icon: History,
     title: 'Undo and a full history',
     desc: 'Undo a change you just made, and see who changed what and when — handy when two of you keep the books.',
-    tag: 'history',
   },
   {
     icon: ArrowLeftRight,
     title: 'Bring your history',
-    desc: 'Moving from Monefy? Import its CSV export. Or paste rows from a bank statement, a spreadsheet or an AI chat.',
-    tag: 'import',
+    desc: 'Moving from Monefy? Import its CSV export. Or paste rows from a bank statement or a spreadsheet.',
+  },
+  {
+    icon: Bot,
+    title: 'Works with your AI assistant',
+    desc: (
+      <>
+        Point your AI assistant at{' '}
+        <a href="/llms.txt" className="break-words font-medium text-[#9E5429] underline underline-offset-2">
+          copper.ashishnitinpatil.com<wbr />/llms.txt
+        </a>
+        , then give it a statement or receipts. Paste the list it gives back into Copper. It can’t see or change anything in Copper.
+      </>
+    ),
   },
   {
     icon: Lock,
     title: 'Backups you own',
-    desc: 'Download all your data as one file whenever you like, password-protected if you want.',
-    tag: 'portable',
+    desc: 'Download everything as one file, password-protected if you want, or your entries as a spreadsheet file (CSV).',
   },
 ];
 
 const SHOTS: { src: string; alt: string; title: string; desc: string }[] = [
   {
     src: '/screens/reports.webp',
-    alt: 'The Reports page: October’s spending by category, rent first, then groceries and eating out',
+    alt: 'The Reports page: a month’s spent, earned and net, then spending by category, rent first, then groceries and eating out',
     title: 'See where it goes',
-    desc: 'Any month, quarter or year, broken down by category — and compared with the one before.',
+    desc: 'Spending and income by category, for any month, quarter or year, across all your accounts or just one — compared with the period before.',
   },
   {
     src: '/screens/transactions.webp',
@@ -95,11 +106,11 @@ const SHOTS: { src: string; alt: string; title: string; desc: string }[] = [
 const OWED: { title: string; desc: string }[] = [
   {
     title: 'Card bills',
-    desc: 'Tell Copper your card’s statement day and due day, and it works out each bill, when it’s due, and whether you’ve paid it. Bills you still need to pay wait in To do on your Dashboard.',
+    desc: 'Tell Copper your card’s statement day and due day, and it works out each bill, when it’s due, and whether you’ve paid it. Bills you still need to pay wait in To do on your Dashboard. Copper doesn’t send reminders, so that’s the place to check.',
   },
   {
     title: 'Instalment plans',
-    desc: 'Spread a big purchase, or a whole card bill, over months, with or without interest. Copper shows how far along each plan is: “Instalments · 3 of 12”.',
+    desc: 'Spread a big purchase, or a whole card bill, over months, with or without interest. Balance transfers too. All your plans are listed together, with what’s still owed and how far along each is.',
   },
   {
     title: 'Loans',
@@ -155,7 +166,7 @@ const FAQ: { q: string; a: string; link?: { to: string; label: string } }[] = [
   },
   {
     q: 'Does an AI see my spending?',
-    a: 'No. Copper sends your data nowhere. If you like, you can ask your own AI assistant to turn a statement or receipts into rows, and paste its answer into Copper.',
+    a: 'No. Copper never sends your data to an AI. If you turn on sync, a copy goes to your own Google Drive and nowhere else. If you like, point your own AI assistant at copper.ashishnitinpatil.com/llms.txt, give it a statement or receipts, and paste the list it gives back into Copper. The company behind your AI sees whatever you give it.',
   },
 ];
 
@@ -215,15 +226,14 @@ export function Landing() {
             className="h-24 w-24 drop-shadow-[0_14px_30px_rgba(0,0,0,0.55)]"
           />
           <p className="mt-8 font-mono text-xs uppercase tracking-[0.32em] text-[#D58A4F]">
-            Personal finance · Private
+            Free · No sign-up
           </p>
-          <h1 className="mt-4 font-display text-5xl font-semibold leading-[1.05] text-[#F6EDE3] sm:text-6xl">
-            Money that stays yours.
+          <h1 className="mt-4 font-display text-[2.5rem] font-semibold leading-[1.05] text-[#F6EDE3] [text-wrap:balance] min-[360px]:text-5xl sm:text-6xl">
+            See what you spend, owe and have left.
           </h1>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-[#C9B19A]">
-            Copper keeps track of your money: what you spend, your accounts and cards,
-            your loans and your budgets. It’s stored on your device, and in your own
-            Google Drive if you like. We never see it, and there’s no account to create.
+            Add an expense in a few taps, on your own or with a partner. See card bills
+            and loan payments before they’re due. No bank login, and we never see your data.
           </p>
           <div className="mt-9 flex flex-col items-center gap-3 sm:flex-row">
             <CopperButton to="/welcome" variant="solid">
@@ -234,7 +244,7 @@ export function Landing() {
             </CopperButton>
           </div>
           <p className="mt-6 font-mono text-xs tracking-wide text-[#9A8674]">
-            Free · Installable · Works offline
+            On your phone and computer · Works offline
           </p>
         </div>
       </section>
@@ -269,10 +279,10 @@ export function Landing() {
       <section className="mx-auto max-w-5xl px-6 py-20 sm:py-24">
         <div className="max-w-2xl">
           <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#B4682F]">
-            Only what’s yours
+            What it does
           </p>
-          <h2 className="mt-3 font-display text-3xl font-semibold leading-tight text-[#2A1B12] sm:text-4xl">
-            Everything you need to keep track of your money, and nothing that watches you.
+          <h2 className="mt-3 font-display text-3xl font-semibold leading-tight text-[#2A1B12] [text-wrap:balance] sm:text-4xl">
+            Everyday spending, and everything you owe.
           </h2>
         </div>
 
@@ -286,14 +296,7 @@ export function Landing() {
                 <f.icon size={20} strokeWidth={1.75} />
               </span>
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h3 className="font-display text-lg font-semibold text-[#2A1B12]">
-                    {f.title}
-                  </h3>
-                  <span className="rounded-full bg-[#B4682F]/8 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#9E5429]">
-                    {f.tag}
-                  </span>
-                </div>
+                <h3 className="font-display text-lg font-semibold text-[#2A1B12]">{f.title}</h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-[#6B5A49]">{f.desc}</p>
               </div>
             </li>
@@ -356,7 +359,7 @@ export function Landing() {
                 src="/screens/cashflow.webp"
                 alt="The Cashflow forecast for the next 60 days: salary and rent, car loan payments, a card bill and the card’s instalments, with the balance after each"
                 width={1056}
-                height={1116}
+                height={1540}
                 loading="lazy"
                 className="ml-auto block w-full rounded-xl border border-[#EBDFD1] shadow-[0_18px_40px_-18px_rgba(51,36,26,0.35)] sm:w-[86%]"
               />
@@ -388,7 +391,7 @@ export function Landing() {
           <p className="mt-8 font-mono text-xs uppercase tracking-[0.32em] text-[#D58A4F]">
             Made for two
           </p>
-          <h2 className="mt-4 font-display text-4xl font-semibold leading-[1.08] text-[#F6EDE3] sm:text-5xl">
+          <h2 className="mt-4 font-display text-4xl font-semibold leading-[1.08] text-[#F6EDE3] [text-wrap:balance] sm:text-5xl">
             One set of finances, kept by two.
           </h2>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-[#C9B19A]">
@@ -442,8 +445,8 @@ export function Landing() {
             .
           </p>
           <p className="mt-4 text-base leading-relaxed text-[#5C4B3B]">
-            The AI is in how Copper is <em>built</em>, not in who sees your money. No AI,
-            and no one else, ever reads your entries.
+            The AI is in how Copper is <em>built</em>, not in who sees your money. Copper never
+            shows your entries to an AI, or to us.
           </p>
         </div>
       </section>
@@ -480,10 +483,7 @@ export function Landing() {
 
       {/* ── Closing CTA ── bookends the hero ── */}
       <section className="bg-[radial-gradient(120%_130%_at_80%_20%,#2c1d13_0%,#1c1410_60%,#140d09_100%)] px-6 py-20 text-center sm:py-24">
-        <h2 className="font-display text-4xl font-semibold text-[#F6EDE3]">
-          Ready when you are.
-        </h2>
-        <p className="mx-auto mt-4 max-w-md text-[#C9B19A]">
+        <p className="mx-auto max-w-md text-lg text-[#C9B19A] [text-wrap:balance]">
           Takes a minute to set up, and there’s nothing to sign up for.
         </p>
         <div className="mt-8 flex justify-center">

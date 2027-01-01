@@ -14,6 +14,18 @@ interface Release {
 
 const RELEASES: Release[] = [
   {
+    date: '1 January 2027',
+    groups: [
+      {
+        title: 'Home page',
+        items: [
+          'The home page now says plainly what Copper does, with new screenshots.',
+          'Using an AI assistant? Point it at copper.ashishnitinpatil.com/llms.txt, give it a statement or receipts, and paste the list it gives back into Copper.',
+        ],
+      },
+    ],
+  },
+  {
     date: '27 December 2026',
     groups: [
       {
