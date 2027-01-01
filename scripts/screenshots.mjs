@@ -14,7 +14,14 @@ const BASE = process.env.BASE_URL ?? 'http://localhost:2929';
 const OUT = 'public/screens';
 const MONTHS = 6;
 
-// Same numbers on every run (the dates follow today, so the book looks current).
+// The app and the made-up entries both take it to be the latest 23rd, so a month
+// is well under way whatever day this is run.
+const TODAY = new Date();
+if (TODAY.getDate() < 23) TODAY.setMonth(TODAY.getMonth(), 0);
+TODAY.setDate(23);
+TODAY.setHours(12, 0, 0, 0);
+
+// Same numbers on every run.
 function random(seed) {
   return () => {
     seed = (seed + 0x6d2b79f5) | 0;
@@ -29,7 +36,7 @@ const pick = (list) => list[Math.floor(rand() * list.length)];
 
 function bookCsv() {
   const rows = [];
-  const today = new Date();
+  const today = new Date(TODAY);
   today.setHours(0, 0, 0, 0);
   const row = (d, type, account, to, category, amount, note) => {
     if (d <= today) rows.push([d.toLocaleDateString('en-CA'), type, account, to, category, amount.toFixed(2), note]);
@@ -109,7 +116,7 @@ async function open(page, path) {
  * and a car loan is paid monthly from Checking.
  */
 async function addDebts(page) {
-  const today = new Date();
+  const today = TODAY;
   const laptopOn = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 3).toLocaleDateString('en-CA');
   await page.evaluate(async (on) => {
     const db = await window.__copperDb;
@@ -201,6 +208,18 @@ async function addAskFirst(page) {
   });
 }
 
+/** Monthly limits: most with room left, one nearly used up, one gone over. */
+async function addBudgets(page) {
+  await page.evaluate(async () => {
+    const db = await window.__copperDb;
+    const { createBudget } = await import('/src/db/queries/budgets.ts');
+    for (const [name, amount] of [['Groceries', 550], ['Eating out', 220], ['Entertainment', 90], ['Clothes', 60], ['Utility bills', 180], ['Fuel', 80]]) {
+      const [[id]] = await db.execA('SELECT id FROM categories WHERE name = ?', [name]);
+      await createBudget(db, { category_id: id, period: 'monthly', amount_minor: amount * 100, currency: 'USD', starts_on: '2026-01-01' });
+    }
+  });
+}
+
 /** Saves what's on screen now (or just `part` of it) as WebP. */
 async function shoot(page, name, part) {
   const png = await (part ?? page).screenshot();
@@ -212,20 +231,25 @@ await mkdir(OUT, { recursive: true });
 const browser = await chromium.launch();
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, serviceWorkers: 'block' });
+  await context.clock.setFixedTime(TODAY);
   const page = await context.newPage();
   await onboard(page);
   await importBook(page);
   await addAskFirst(page);
+  await addBudgets(page);
   await open(page, '/dashboard');
   // A new book's getting-started checklist and its back-up reminder aren't what
   // the app looks like in use.
   await page.getByRole('button', { name: 'Dismiss getting started' }).click();
   await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await shoot(page, 'dashboard');
+  // Shown at half the page's width: a smaller window keeps their text readable.
+  await page.setViewportSize({ width: 1024, height: 640 });
   await open(page, '/reports');
   await shoot(page, 'reports');
-  await open(page, '/transactions');
-  await shoot(page, 'transactions');
+  await open(page, '/budgets');
+  await shoot(page, 'budgets');
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   await addDebts(page);
   // Just the forecast, the part that shows what's coming, at a width where its

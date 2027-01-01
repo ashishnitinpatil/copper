@@ -42,7 +42,7 @@ const RELEASES: Release[] = [
       {
         title: 'Home page',
         items: [
-          'The home page now says plainly what Copper does, with new screenshots.',
+          'The home page now says plainly what Copper does, in a clearer order and with new screenshots, budgets included.',
           'Using an AI assistant? Point it at copper.ashishnitinpatil.com/llms.txt, give it a statement or receipts, and paste the list it gives back into Copper.',
         ],
       },

@@ -4,13 +4,11 @@ import {
   ShieldCheck,
   CloudUpload,
   Coins,
-  LineChart,
   ArrowLeftRight,
-  Lock,
   ArrowRight,
   Repeat,
   History,
-  Zap,
+  Search,
   Bot,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -28,14 +26,14 @@ interface Feature {
 // Only things Copper genuinely does today — no aspirational claims.
 const FEATURES: Feature[] = [
   {
-    icon: Zap,
-    title: 'Adding takes a few taps',
-    desc: 'Type the amount, tap a category, done. Expenses, income and moving money between your accounts.',
+    icon: Search,
+    title: 'Find any entry',
+    desc: 'Filter by account, category, tag or dates, or just search “coffee” — typos and all.',
   },
   {
     icon: ShieldCheck,
     title: 'No bank login',
-    desc: 'Copper never connects to your bank. What you enter is kept on your device, and in your own Google Drive if you turn on sync.',
+    desc: 'Copper never connects to your bank. What you enter is kept on your device, and in your own Google Drive if you turn on sync. Download it all as one file whenever you like, with a password if you want.',
   },
   {
     icon: CloudUpload,
@@ -46,11 +44,6 @@ const FEATURES: Feature[] = [
     icon: Coins,
     title: 'Multi-currency',
     desc: 'Hold accounts in different currencies, each with its own clear total.',
-  },
-  {
-    icon: LineChart,
-    title: 'Budgets & cashflow',
-    desc: 'Set monthly budgets, and see where your balance is heading over the next 30, 60 or 90 days.',
   },
   {
     icon: Repeat,
@@ -80,25 +73,20 @@ const FEATURES: Feature[] = [
       </>
     ),
   },
-  {
-    icon: Lock,
-    title: 'Backups you own',
-    desc: 'Download everything as one file, password-protected if you want, or your entries as a spreadsheet file (CSV).',
-  },
 ];
 
 const SHOTS: { src: string; alt: string; title: string; desc: string }[] = [
+  {
+    src: '/screens/budgets.webp',
+    alt: 'The Budgets page: how much is left this month in all and for each category, with one gone over',
+    title: 'Know what’s left this month',
+    desc: 'Set a monthly limit for groceries, eating out or anything else. Copper shows what’s left and how many days are left to spend it in.',
+  },
   {
     src: '/screens/reports.webp',
     alt: 'The Reports page: a month’s spent, earned and net, then spending by category, rent first, then groceries and eating out',
     title: 'See where it goes',
     desc: 'Spending and income by category, for any month, quarter or year, across all your accounts or just one — compared with the period before.',
-  },
-  {
-    src: '/screens/transactions.webp',
-    alt: 'The Transactions page: entries grouped by day, with filters and a search box',
-    title: 'Find any entry',
-    desc: 'Filter by account, category, tag or dates, or just search “coffee” — typos and all.',
   },
 ];
 
@@ -243,13 +231,16 @@ export function Landing() {
             <CopperButton to="/welcome" variant="solid">
               Get started <ArrowRight size={16} />
             </CopperButton>
-            <CopperButton to="/welcome?restore" variant="ghost">
-              I have a backup
-            </CopperButton>
           </div>
           <p className="mt-6 font-mono text-xs tracking-wide text-[#9A8674]">
             Free. No ads. No bank login.
           </p>
+          <Link
+            to="/welcome?restore"
+            className="mt-3 text-sm text-[#C9B19A] underline decoration-[#C9B19A]/40 underline-offset-4 hover:text-[#F6EDE3]"
+          >
+            I have a backup
+          </Link>
         </div>
       </section>
 
@@ -279,62 +270,9 @@ export function Landing() {
         <p className="-mt-4 pb-6 text-center text-xs text-[#9A8674] sm:-mt-8">Tap a screenshot to see it full size.</p>
       </section>
 
-      {/* ── Features ── a ledger of what Copper actually does ── */}
-      <section className="mx-auto max-w-5xl px-6 py-20 sm:py-24">
-        <div className="max-w-2xl">
-          <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#B4682F]">
-            What it does
-          </p>
-          <h2 className="mt-3 font-display text-3xl font-semibold leading-tight text-[#2A1B12] [text-wrap:balance] sm:text-4xl">
-            Everyday spending, and everything you owe.
-          </h2>
-        </div>
-
-        <ul className="mt-12 grid gap-x-12 sm:grid-cols-2">
-          {FEATURES.map((f) => (
-            <li
-              key={f.title}
-              className="flex gap-4 border-t border-[#EBDFD1] py-6 first:border-t-0 sm:[&:nth-child(2)]:border-t-0"
-            >
-              <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#B4682F]/10 text-[#B4682F]">
-                <f.icon size={20} strokeWidth={1.75} />
-              </span>
-              <div className="min-w-0">
-                <h3 className="font-display text-lg font-semibold text-[#2A1B12]">{f.title}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-[#6B5A49]">{f.desc}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      {/* ── Two more views of the same made-up book ── */}
-      <section className="mx-auto max-w-5xl px-6 pb-20 sm:pb-24">
-        <div className="grid gap-10 sm:grid-cols-2 sm:gap-8">
-          {SHOTS.map((s) => (
-            <figure key={s.src}>
-              <FullSize src={s.src}>
-                <img
-                  src={s.src}
-                  alt={s.alt}
-                  width={2560}
-                  height={1600}
-                  loading="lazy"
-                  className="w-full rounded-xl border border-[#EBDFD1] shadow-[0_18px_40px_-18px_rgba(51,36,26,0.35)]"
-                />
-              </FullSize>
-              <figcaption className="mt-4">
-                <span className="font-display text-lg font-semibold text-[#2A1B12]">{s.title}</span>
-                <span className="mt-1 block text-sm leading-relaxed text-[#6B5A49]">{s.desc}</span>
-              </figcaption>
-            </figure>
-          ))}
-        </div>
-      </section>
-
       {/* ── What's owed ── cards, plans and loans, and the forecast they feed.
           Same made-up book as the other screenshots. ── */}
-      <section className="border-t border-[#EBDFD1] bg-[#F4ECE1] px-6 py-20 sm:py-24" aria-labelledby="owed-heading">
+      <section className="bg-[#F4ECE1] px-6 py-20 sm:py-24" aria-labelledby="owed-heading">
         <div className="mx-auto grid max-w-5xl items-center gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-14">
           <div>
             <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#B4682F]">
@@ -356,6 +294,11 @@ export function Landing() {
                 </div>
               ))}
             </dl>
+            <div className="mt-9">
+              <CopperButton to="/welcome" variant="solid">
+                Get started <ArrowRight size={16} />
+              </CopperButton>
+            </div>
           </div>
           <figure>
             <FullSize src="/screens/cashflow.webp">
@@ -384,7 +327,7 @@ export function Landing() {
       </section>
 
       {/* ── Shared ledger ── the other half of the premise: two people, one book ── */}
-      <section className="relative overflow-hidden bg-[radial-gradient(120%_130%_at_80%_15%,#2c1d13_0%,#1c1410_55%,#140d09_100%)] px-6 py-20 sm:py-28">
+      <section className="relative overflow-hidden bg-[radial-gradient(120%_130%_at_80%_15%,#2c1d13_0%,#1c1410_55%,#140d09_100%)] px-6 py-16 sm:py-24">
         <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
           {/* Two discs meeting in a bright overlap — the same idea as the mark,
               here standing for two people keeping one ledger. */}
@@ -399,10 +342,8 @@ export function Landing() {
             One set of finances, kept by two.
           </h2>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-[#C9B19A]">
-            Copper began as a way to track money together, and works just as well on your
-            own. You and your partner each sign in with your own Google account and share
-            your finances through Drive — then every entry, from either phone, shows up for
-            both. No shared password, no one in between, and it still works offline.
+            Whatever either of you adds, from either phone, shows up for both. Copper works
+            just as well on your own.
           </p>
           <ol className="mt-11 grid gap-4 text-left sm:grid-cols-3">
             {SHARE_STEPS.map((s, i) => (
@@ -421,6 +362,59 @@ export function Landing() {
             ))}
           </ol>
         </div>
+      </section>
+
+      {/* ── Budgets and reports ── two more views of the same made-up book ── */}
+      <section className="mx-auto max-w-5xl px-6 pt-20 sm:pt-24">
+        <div className="grid gap-10 sm:grid-cols-2 sm:gap-8">
+          {SHOTS.map((s) => (
+            <figure key={s.src}>
+              <FullSize src={s.src}>
+                <img
+                  src={s.src}
+                  alt={s.alt}
+                  width={2048}
+                  height={1280}
+                  loading="lazy"
+                  className="w-full rounded-xl border border-[#EBDFD1] shadow-[0_18px_40px_-18px_rgba(51,36,26,0.35)]"
+                />
+              </FullSize>
+              <figcaption className="mt-4">
+                <span className="font-display text-lg font-semibold text-[#2A1B12]">{s.title}</span>
+                <span className="mt-1 block text-sm leading-relaxed text-[#6B5A49]">{s.desc}</span>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      </section>
+
+      {/* ── Features ── a ledger of what Copper actually does ── */}
+      <section className="mx-auto max-w-5xl px-6 py-20 sm:py-24">
+        <div className="max-w-2xl">
+          <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#B4682F]">
+            Also in Copper
+          </p>
+          <h2 className="mt-3 font-display text-3xl font-semibold leading-tight text-[#2A1B12] [text-wrap:balance] sm:text-4xl">
+            Easy to keep up, and yours to keep.
+          </h2>
+        </div>
+
+        <ul className="mt-12 grid gap-x-12 sm:grid-cols-2">
+          {FEATURES.map((f) => (
+            <li
+              key={f.title}
+              className="flex gap-4 border-t border-[#EBDFD1] py-6 first:border-t-0 sm:[&:nth-child(2)]:border-t-0"
+            >
+              <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#B4682F]/10 text-[#B4682F]">
+                <f.icon size={20} strokeWidth={1.75} />
+              </span>
+              <div className="min-w-0">
+                <h3 className="font-display text-lg font-semibold text-[#2A1B12]">{f.title}</h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-[#6B5A49]">{f.desc}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
       </section>
 
       {/* ── How it's made ── the honest meaning of the mark (built with AI),

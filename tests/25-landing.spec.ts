@@ -68,6 +68,18 @@ test.describe('Landing', () => {
     await expect(page).toHaveURL(/\/$/);
   });
 
+  test('every screenshot loads, and each start button leads to setup', async ({ page }) => {
+    await page.goto('/');
+    const shots = page.locator('img[src^="/screens/"]');
+    await expect(shots).toHaveCount(6);
+    for (const src of await shots.evaluateAll((all) => all.map((i) => i.getAttribute('src')!))) {
+      expect((await page.request.get(src)).headers()['content-type'], src).toBe('image/webp');
+    }
+    for (const link of await page.getByRole('link', { name: 'Get started' }).all()) {
+      await expect(link).toHaveAttribute('href', '/welcome');
+    }
+  });
+
   test('questions are answered on the page, and the guides open without the book', async ({ page }) => {
     await page.goto('/');
     const faq = page.getByRole('region', { name: 'Questions people ask' });
