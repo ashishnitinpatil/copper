@@ -25,7 +25,7 @@ async function open(page, path) {
   await page.locator('main').first().waitFor();
   await page.waitForLoadState('networkidle');
   // What says it's the sample isn't part of the app.
-  await page.getByRole('region', { name: 'Sample data' }).evaluate((bar) => bar.remove());
+  await page.getByRole('region', { name: 'Demo' }).evaluate((bar) => bar.remove());
   await page.waitForTimeout(1200);
 }
 

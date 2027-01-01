@@ -1,13 +1,13 @@
 import { test, expect, chromium } from '@playwright/test';
 import { appSql, resetAndLoad, waitForDB } from './helpers';
 
-const bar = { name: 'Sample data' };
+const bar = { name: 'Demo' };
 
 test('the sample opens from the home page, shows what Copper does, and keeps nothing', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('link', { name: 'Try with sample data' }).click();
+  await page.getByRole('link', { name: 'Try the demo' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByRole('region', bar)).toContainText('Nothing here is saved');
+  await expect(page.getByRole('region', bar)).toContainText('nothing is saved');
   const main = page.locator('main');
   // A card bill and a bill that asks first are waiting; both currencies show.
   await expect(main.getByText('Water bill')).toBeVisible();
@@ -41,10 +41,10 @@ test('the sample opens from the home page, shows what Copper does, and keeps not
 
   // Off in the sample: anything that would reach Google, a file or the person's own data.
   await page.goto('/settings');
-  await expect(main.getByText(/they’re off in the sample/)).toBeVisible();
+  await expect(main.getByText(/they’re off in the demo/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Connect' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Your data' }).click();
-  await expect(main.getByText(/they’re off in the sample/)).toBeVisible();
+  await expect(main.getByText(/they’re off in the demo/)).toBeVisible();
   await expect(page.getByRole('button', { name: /Erase/ })).toHaveCount(0);
 
   // On to their own, which starts empty, with nothing left behind.
@@ -117,11 +117,11 @@ test('Back from the sample, then a refresh, is still the person’s own Copper',
     await page.evaluate(() => {
       window.addEventListener('pageshow', (e) => ((window as { cameBack?: boolean }).cameBack = e.persisted));
     });
-    await page.getByRole('link', { name: 'Try with sample data' }).click();
+    await page.getByRole('link', { name: 'Try the demo' }).click();
     await expect(page.getByRole('region', bar)).toBeVisible();
     // A page brought back from memory doesn't load again, so there's no load to wait for.
     await page.goBack({ waitUntil: 'commit' });
-    await expect(page.getByRole('link', { name: 'Try with sample data' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Try the demo' })).toBeVisible();
     expect(await page.evaluate(() => (window as { cameBack?: boolean }).cameBack)).toBe(true);
     await page.getByRole('link', { name: 'Get started' }).first().click();
     await page.getByRole('button', { name: 'Start tracking' }).click();

@@ -5,11 +5,11 @@ export function DemoBar() {
   return (
     <div
       role="region"
-      aria-label="Sample data"
+      aria-label="Demo"
       className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-brand-500/30 bg-brand-500/10 px-3 py-2 sm:px-4"
     >
       <p className="min-w-0 text-xs text-slate-300 sm:text-sm">
-        <span className="font-semibold text-slate-100">Sample data.</span> Nothing here is saved.
+        <span className="font-semibold text-slate-100">Demo.</span> Made-up data, and nothing is saved.
       </p>
       <button
         type="button"
@@ -26,7 +26,7 @@ export function DemoBar() {
 export function NotInDemo() {
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-5 text-sm text-slate-400">
-      Syncing, sharing with a partner, importing and backups are for your own entries, so they’re off in the sample.
+      Syncing, sharing with a partner, importing and backups are for your own entries, so they’re off in the demo.
     </div>
   );
 }

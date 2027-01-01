@@ -131,7 +131,7 @@ const FAQ: { q: string; a: string; link?: { to: string; label: string } }[] = [
   },
   {
     q: 'Can I look around first?',
-    a: 'Yes. Try with sample data opens Copper with a made-up household’s money in it: spending, budgets, card bills, a loan. Change anything you like. None of it is saved or mixed with yours.',
+    a: 'Yes. The demo opens Copper with a made-up household’s money in it: spending, budgets, card bills, a loan. Change anything you like. None of it is saved or mixed with yours.',
   },
   {
     q: 'Do I need an account?',
@@ -237,7 +237,7 @@ export function Landing() {
               Get started <ArrowRight size={16} />
             </CopperButton>
             <CopperButton to="/demo" variant="ghost">
-              Try with sample data
+              Try the demo
             </CopperButton>
           </div>
           <p className="mt-6 font-mono text-xs tracking-wide text-[#9A8674]">
@@ -344,10 +344,10 @@ export function Landing() {
             <span className="-ml-6 block h-16 w-16 rounded-full bg-[radial-gradient(circle_at_65%_30%,#F3D8B8,#B4682F)] mix-blend-screen" />
           </div>
           <p className="mt-8 font-mono text-xs uppercase tracking-[0.32em] text-[#D58A4F]">
-            Made for two
+            For couples
           </p>
           <h2 className="mt-4 font-display text-4xl font-semibold leading-[1.08] text-[#F6EDE3] [text-wrap:balance] sm:text-5xl">
-            One set of finances, kept by two.
+            Keep track of your money with your partner.
           </h2>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-[#C9B19A]">
             Whatever either of you adds, from either phone, shows up for both. Copper works
