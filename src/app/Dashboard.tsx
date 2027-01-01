@@ -434,16 +434,18 @@ function BudgetsCard({ budgets }: { budgets: BudgetWithSpent[] }) {
         {shown.map((b) => {
           const pct = Math.min(used(b) * 100, 100);
           const isOver = b.spent_minor > b.amount_minor;
-          const barColor = isOver ? 'bg-clay-500' : pct > 80 ? 'bg-amber-500' : 'bg-mint-500';
+          const barColor = isOver ? 'bg-clay-500' : pct > 80 ? 'bg-warning' : 'bg-mint-500';
           return (
             <div key={b.id}>
               <div className="mb-1 flex items-center justify-between text-xs">
-                <span className="flex items-center gap-1.5 text-slate-300">
-                  <Glyph icon={b.category_icon} className="h-3.5 w-3.5 text-slate-400" /> {b.category_name}
+                <span className="flex min-w-0 items-center gap-1.5 text-slate-300">
+                  <Glyph icon={b.category_icon} className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <span className="truncate">{b.category_path}</span>
                 </span>
-                <span className={`tabular-nums ${isOver ? 'text-clay-400' : 'text-slate-500'}`}>
-                  {formatMoney(b.spent_minor, b.currency, { withSymbol: false })} /{' '}
-                  {formatMoney(b.amount_minor, b.currency, { withSymbol: false })}
+                <span className={`shrink-0 pl-2 tabular-nums ${isOver ? 'text-clay-400' : 'text-slate-500'}`}>
+                  {isOver
+                    ? `Over by ${formatMoney(b.spent_minor - b.amount_minor, b.currency)}`
+                    : `${formatMoney(b.amount_minor - b.spent_minor, b.currency)} left`}
                 </span>
               </div>
               <div className="h-1.5 rounded-full bg-slate-800">

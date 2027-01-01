@@ -13,10 +13,13 @@ import { useAppSettings } from './AppSettingsProvider';
 export interface PickedCategory {
   id: string | null;
   name: string;
+  /** The categories to list when it's more than `id` alone (a budget covers what's under it too). */
+  ids?: string[];
 }
 
 interface Row {
   id: string;
+  category_id: string | null;
   occurred_on: string;
   amount_minor: number;
   note: string | null;
@@ -47,17 +50,19 @@ export function CategoryEntries({
   const { defaultCurrency: currency, fxRates } = useAppSettings();
   const entries = useQuery<Row[]>(
     useCallback(
-      (db: DB) =>
-        category
+      (db: DB) => {
+        const ids = category?.ids ?? (category?.id ? [category.id] : []);
+        return category
           ? db.execO<Row>(
-              `SELECT t.id, t.occurred_on, t.amount_minor, t.note, a.name AS account_name, a.currency
+              `SELECT t.id, t.category_id, t.occurred_on, t.amount_minor, t.note, a.name AS account_name, a.currency
                FROM transactions t JOIN accounts a ON a.id = t.account_id
                WHERE t.kind = ? AND t.occurred_on >= ? AND t.occurred_on <= ?
-                 AND ${category.id ? 't.category_id = ?' : 't.category_id IS NULL'}
+                 AND ${ids.length ? `t.category_id IN (${ids.map(() => '?').join(', ')})` : 't.category_id IS NULL'}
                  ${accountId ? "AND t.account_id = ? AND (a.starts_on = '' OR t.occurred_on >= a.starts_on)" : ''}`,
-              [kind, from, to, ...(category.id ? [category.id] : []), ...(accountId ? [accountId] : [])],
+              [kind, from, to, ...ids, ...(accountId ? [accountId] : [])],
             )
-          : Promise.resolve([]),
+          : Promise.resolve([]);
+      },
       [category, from, to, kind, accountId],
     ),
     { deps: ['transactions', 'accounts'] },
@@ -67,9 +72,11 @@ export function CategoryEntries({
     return [...(entries.data ?? [])].sort((a, b) => inMain(b) - inMain(a) || (a.occurred_on < b.occurred_on ? 1 : -1));
   }, [entries.data, currency, fxRates]);
 
-  const inTransactions = (on?: string) =>
+  // Transactions filters by one category, without what's under it.
+  const several = (category?.ids?.length ?? 0) > 1;
+  const inTransactions = (on?: string, categoryId = several ? null : category?.id) =>
     `/transactions?${new URLSearchParams({
-      ...(category?.id ? { category: category.id } : {}),
+      ...(categoryId ? { category: categoryId } : {}),
       ...(accountId ? { account: accountId } : {}),
       type: kind,
       ...(on ?? from ? { from: on ?? from } : {}),
@@ -90,7 +97,7 @@ export function CategoryEntries({
             {sorted.slice(0, SHOWN).map((r) => (
               <li key={r.id}>
                 <Link
-                  to={inTransactions(r.occurred_on)}
+                  to={inTransactions(r.occurred_on, r.category_id)}
                   className="flex items-center justify-between gap-3 rounded-lg px-1 py-2 hover:bg-slate-800/60"
                 >
                   <div className="min-w-0">
@@ -109,7 +116,7 @@ export function CategoryEntries({
           {sorted.length > SHOWN && (
             <p className="text-xs text-slate-500">The biggest {SHOWN} are shown.</p>
           )}
-          {category?.id && (
+          {category?.id && !several && (
             <Link
               to={inTransactions()}
               className="inline-flex items-center gap-1 text-xs text-brand-400 hover:underline"

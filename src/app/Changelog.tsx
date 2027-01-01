@@ -17,6 +17,14 @@ const RELEASES: Release[] = [
     date: '1 January 2027',
     groups: [
       {
+        title: 'Budgets',
+        items: [
+          'Budgets now show how much is left, and how many days are left in the month. Tap one to see what was spent.',
+          'A budget for a sub-category is no longer counted twice in the total when its main category has a budget too.',
+          'Each category has one budget, and a budget you remove can be brought back with Undo.',
+        ],
+      },
+      {
         title: 'Home page',
         items: [
           'The home page now says plainly what Copper does, with new screenshots.',

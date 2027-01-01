@@ -49,7 +49,7 @@ test.describe('Consolidation — merge', () => {
     for (const [category, cap] of [['Food & Dining', '2000'], ['Transport', '700']]) {
       await page.getByRole('button', { name: '+ New budget' }).first().click();
       await selectCombobox(page, 'Category', category);
-      await page.getByLabel('Monthly cap').fill(cap);
+      await page.getByLabel('Monthly limit').fill(cap);
       await page.getByRole('button', { name: 'Create' }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
     }
