@@ -35,8 +35,9 @@ const RELEASES: Release[] = [
       {
         title: 'Getting started',
         items: [
+          'Want to show someone Copper without showing your own money? copper.ashishnitinpatil.com/demo opens it with a made-up household’s. Nothing in it is saved or mixed with yours.',
           'Setting up is now one short screen, and then you add your first expense. Already have a book, or joining your partner? Sign in with Google from there.',
-          'A new credit card added at the start keeps what you owe on it as money owed, not money you have.',
+          'For a credit card, you now enter what you owe as a plain amount, with no minus. Cards you already have keep their balance.',
         ],
       },
       {

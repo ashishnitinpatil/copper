@@ -1,3 +1,5 @@
+// First: the sample swaps the browser's storage for its own before anything reads it.
+import { tabStorage } from './demo/demo';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { RouterProvider } from 'react-router-dom';
@@ -17,9 +19,9 @@ followDevice();
 // since this tab loaded, the old file is gone: reload once to pick up the new one.
 window.addEventListener('vite:preloadError', () => {
   try {
-    const last = Number(sessionStorage.getItem('copper-chunk-reload') ?? 0);
+    const last = Number(tabStorage?.getItem('copper-chunk-reload') ?? 0);
     if (Date.now() - last < 10_000) return;
-    sessionStorage.setItem('copper-chunk-reload', String(Date.now()));
+    tabStorage?.setItem('copper-chunk-reload', String(Date.now()));
   } catch {
     /* no storage: reload anyway */
   }

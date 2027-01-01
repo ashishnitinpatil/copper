@@ -10,6 +10,7 @@ import { applyPendingJoin, hasPendingJoin } from '@/sync/joinFresh';
 import { SYNC_KEYS } from '@/sync/syncKeys';
 import { clearKept } from './kept';
 import { getSetting } from './queries/settings';
+import { isDemo, leaveDemo } from '@/demo/demo';
 
 const DB_FILE = 'household.db';
 
@@ -32,6 +33,8 @@ let openPromise: Promise<DB> | null = null;
  * reopens the DB.
  */
 export function requestLocalReset(): void {
+  // The sample has nothing to erase, and must never erase the person's own book.
+  if (isDemo) return leaveDemo('/');
   sessionStorage.setItem(RESET_FLAG, '1');
   // Balances and the like kept for a quick start (useQuery's keep) go with the data.
   clearKept();
@@ -55,7 +58,8 @@ const DB_HELD_MESSAGE = 'Copper is open in another tab. Close the other Copper t
 // book is back. The flag is per tab and survives that reload.
 type TabMessage = { type: 'release' } | { type: 'ready' };
 const WAITING_KEY = 'copper-waiting-for-erase';
-const tabs = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('copper-db') : null;
+// The sample isn't that database, so its tab says nothing (see demo/demo.ts).
+const tabs = typeof BroadcastChannel !== 'undefined' && !isDemo ? new BroadcastChannel('copper-db') : null;
 const waiting = typeof sessionStorage !== 'undefined' && sessionStorage.getItem(WAITING_KEY) === '1';
 
 /** This tab stepped aside while another tab erases this device's data. */
@@ -116,7 +120,8 @@ export async function openDB(): Promise<DB> {
       return new Promise<DB>(() => {});
     }
     const sqlite = await getSQLite();
-    const db = await sqlite.open(DB_FILE);
+    // Without a name, it's in memory only.
+    const db = await sqlite.open(isDemo ? undefined : DB_FILE);
     // Columns added since this book was last opened go on cheaply first (see migrate.ts).
     await addNewColumns(sqlite, db, SCHEMA_NAME, SCHEMA_SQL);
     await db.automigrateTo(SCHEMA_NAME, SCHEMA_SQL);
@@ -129,6 +134,8 @@ export async function openDB(): Promise<DB> {
     // pushed into the book as 16 duplicate categories.
     const connected = !!(await getSetting(db, SYNC_KEYS.BOOK_FILE_ID));
     if (!hasPendingJoin() && !connected) await seedIfEmpty(db);
+    const sample = isDemo ? await import('@/demo/sampleData') : null;
+    await sample?.addSampleData(db);
     // If a "start fresh" join was queued before the wipe, point this device at
     // the partner's book now — before the first sync — so it pulls their ledger.
     await applyPendingJoin(db);
@@ -150,6 +157,7 @@ export async function openDB(): Promise<DB> {
     await materializeCardPlans(db).catch((err) => {
       console.error('Failed to add instalment plan interest', err);
     });
+    await sample?.settleSampleHistory(db);
     dbInstance = db;
     // For the browser tests, which check what the app wrote.
     if (import.meta.env.DEV) (window as { __copperDb?: DB }).__copperDb = db;

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { DB } from './wasm';
+import { isDemo } from '@/demo/demo';
 import { isWaitingForErase, openDB, stopWaitingForErase } from './client';
 
 interface DBContextValue {
@@ -38,7 +39,7 @@ export function DBProvider({ children, fallback, errorFallback }: DBProviderProp
   });
 
   useEffect(() => {
-    requestPersistentStorage();
+    if (!isDemo) requestPersistentStorage();
   }, []);
 
   useEffect(() => {

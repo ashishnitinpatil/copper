@@ -130,6 +130,10 @@ const FAQ: { q: string; a: string; link?: { to: string; label: string } }[] = [
     a: 'Yes. There are no ads and no paid tier.',
   },
   {
+    q: 'Can I look around first?',
+    a: 'Yes. Try with sample data opens Copper with a made-up household’s money in it: spending, budgets, card bills, a loan. Change anything you like. None of it is saved or mixed with yours.',
+  },
+  {
     q: 'Do I need an account?',
     a: 'No. Open Copper and start tracking. Sign in with Google only if you want it on a second device, or shared with your partner.',
   },
@@ -184,7 +188,8 @@ function CopperButton({
       ? 'bg-[#B4682F] text-[#FDF6EE] shadow-lg shadow-[#B4682F]/30 hover:bg-[#9E5429] hover:-translate-y-0.5'
       : 'border border-[#E7C9A8]/40 text-[#F6EDE3] hover:border-[#E7C9A8]/70 hover:bg-white/5';
   return (
-    <Link to={to} className={`${base} ${styles}`}>
+    // The sample needs a page of its own, loaded afresh (see demo/demo.ts).
+    <Link to={to} reloadDocument={to === '/demo'} className={`${base} ${styles}`}>
       {children}
     </Link>
   );
@@ -231,6 +236,9 @@ export function Landing() {
             <CopperButton to="/welcome" variant="solid">
               Get started <ArrowRight size={16} />
             </CopperButton>
+            <CopperButton to="/demo" variant="ghost">
+              Try with sample data
+            </CopperButton>
           </div>
           <p className="mt-6 font-mono text-xs tracking-wide text-[#9A8674]">
             Free. No ads. No bank login.
@@ -245,13 +253,13 @@ export function Landing() {
       </section>
 
       {/* ── The app itself ── rises out of the hero: the same book on a laptop
-          and a phone (made-up data; scripts/screenshots.mjs) ── */}
+          and a phone (the sample household; scripts/screenshots.mjs) ── */}
       <section className="relative z-10 -mt-24 px-6 sm:-mt-36" aria-label="Copper on a laptop and a phone">
         <div className="relative mx-auto max-w-5xl pb-10 sm:pb-16">
           <FullSize src="/screens/dashboard.webp">
             <img
               src="/screens/dashboard.webp"
-              alt="Copper's dashboard: the total balance, a water bill waiting in To do with Skip and Add, this month's spending by category, and the accounts"
+              alt="Copper's dashboard: the total balance in dollars and euros, a water bill and a card bill waiting in To do, this month's spending by category, and the accounts"
               width={2560}
               height={1600}
               className="w-full rounded-xl border border-[#E7C9A8]/30 shadow-[0_30px_80px_-20px_rgba(20,13,9,0.55)] sm:w-[88%] sm:rounded-2xl"

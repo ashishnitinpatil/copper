@@ -29,6 +29,8 @@ export const router = createBrowserRouter([
       // Public intro at the root. Landing redirects returning (onboarded) users
       // straight to their dashboard, so only first-time visitors see it.
       { path: '/', element: <Landing /> },
+      // The sample household: opening this address starts it (see demo/demo.ts).
+      { path: '/demo', element: <Navigate to="/dashboard" replace /> },
       // Invite link from a partner: remembers the shared book, then routes on.
       { path: '/join/:bookId', element: <JoinRoute /> },
       { path: '/privacy', element: <Privacy /> },

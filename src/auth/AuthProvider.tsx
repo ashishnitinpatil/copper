@@ -1,3 +1,4 @@
+import { isDemo } from '@/demo/demo';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AuthIdentity, AuthState, GoogleSession } from './types';
 import { Notice, NOTICE_DISMISS, NOTICE_DOCK } from '@/components/ui/Notice';
@@ -220,7 +221,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       google: state.google,
-      googleConfigured: isGoogleConfigured(),
+      // Nobody signs in to the sample: it would end up in their Drive.
+      googleConfigured: isGoogleConfigured() && !isDemo,
       trustDevice,
       setTrustDevice,
       signInGoogle,

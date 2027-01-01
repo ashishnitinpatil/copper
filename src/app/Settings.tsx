@@ -73,6 +73,8 @@ import { listThemes, type CustomTheme } from '@/db/queries/themes';
 import { ThemeEditor } from './ThemeEditor';
 import { ImportSection } from './ImportCsv';
 import { safetyNote } from './safetyNote';
+import { isDemo } from '@/demo/demo';
+import { NotInDemo } from '@/demo/DemoBar';
 
 
 type TabId = 'sharing' | 'preferences' | 'data';
@@ -131,7 +133,8 @@ export function Settings() {
         ))}
       </div>
 
-      {tab === 'sharing' && (
+      {isDemo && tab !== 'preferences' && <NotInDemo />}
+      {!isDemo && tab === 'sharing' && (
         <>
           <Section id="signin"><AuthSection /></Section>
           <Section id="sync"><SyncSection /></Section>
@@ -149,7 +152,7 @@ export function Settings() {
           <Section id="review"><ReviewSettingsSection /></Section>
         </>
       )}
-      {tab === 'data' && (
+      {!isDemo && tab === 'data' && (
         <>
           <Section id="export"><ExportSection /></Section>
           <Section id="import"><ImportSection /></Section>
