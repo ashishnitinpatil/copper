@@ -2,9 +2,8 @@ import type { DB } from '@/db/wasm';
 import type { AccountType, CategoryKind } from '@/db/types';
 import { uuid } from '@/db/uuid';
 import { nowIso } from '@/lib/dates';
-import { SETTINGS_KEYS } from '@/db/queries/settings';
 import { logCreateSnapshot, newBatchId } from '@/db/changeLog';
-import type { ImportPlan } from './parseMonefy';
+import type { ImportPlan, PlanAccount } from './planImport';
 
 const ACCOUNT_TYPE_EMOJI: Record<AccountType, string> = {
   cash: '💵',
@@ -64,14 +63,11 @@ function guessCategoryEmoji(name: string, kind: CategoryKind): string {
   return kind === 'income' ? '💰' : '🏷️';
 }
 
-export interface ImportOverrides {
-  accountTypes: Record<string, AccountType>;
-  /** Final account name, keyed by the original name parsed from the CSV. */
-  names: Record<string, string>;
-  /** Whether each account counts toward the dashboard total, keyed by original name. */
-  includeInTotal: Record<string, boolean>;
-  mainAccount: string | null;
-  wipeFirst: boolean;
+export interface ImportOptions {
+  /** Types chosen for the new accounts, by the name in the file. */
+  types: Record<string, AccountType>;
+  /** Delete everything in the book first. */
+  replace: boolean;
 }
 
 export interface ImportResult {
@@ -81,10 +77,10 @@ export interface ImportResult {
   transfersCreated: number;
 }
 
-export async function runMonefyImport(
+export async function runImport(
   db: DB,
   plan: ImportPlan,
-  overrides: ImportOverrides,
+  options: ImportOptions,
   /** Reports how many of the plan's entries are written so far (about every 100). */
   onProgress?: (done: number, total: number) => void,
 ): Promise<ImportResult> {
@@ -101,10 +97,12 @@ export async function runMonefyImport(
   // trail can show "imported 4,000 rows" as a collapsible group while still
   // holding a per-row entry — each transaction keeps its own history.
   const batchId = newBatchId();
-  const log = { batchId, source: 'monefy-import' as const };
+  let accountsCreated = 0;
+  let categoriesCreated = 0;
+  const log = { batchId, source: 'csv-import' as const };
 
   await db.tx(async (tx) => {
-    if (overrides.wipeFirst) {
+    if (options.replace) {
       await tx.exec('DELETE FROM review_flags');
       await tx.exec('DELETE FROM transaction_tags');
       await tx.exec('DELETE FROM tags');
@@ -116,15 +114,28 @@ export async function runMonefyImport(
       await tx.exec('DELETE FROM accounts');
     }
 
-    let sortOrder = 0;
+    // Only what the entries need: an account whose rows were all left out isn't made.
+    const used = new Set([
+      ...plan.transactions.map((t) => t.account),
+      ...plan.transfers.flatMap((t) => [t.from, t.to]),
+    ]);
     for (const acct of plan.accounts) {
+      if (acct.existingId) accountIds.set(acct.name, acct.existingId);
+    }
+    const newAccounts = plan.accounts.filter((a) => !a.existingId && used.has(a.name));
+    accountsCreated = newAccounts.length;
+    // Starting over, the main account is the first one everyday money sits in.
+    const typeOf = (a: PlanAccount) => options.types[a.name] ?? a.type;
+    const main = options.replace
+      ? (newAccounts.find((a) => ['cash', 'bank', 'wallet'].includes(typeOf(a))) ?? newAccounts[0])
+      : null;
+    for (const acct of newAccounts) {
       const id = uuid();
       accountIds.set(acct.name, id);
-      const type = overrides.accountTypes[acct.name] ?? acct.type;
-      const finalName = (overrides.names[acct.name] ?? acct.name).trim() || acct.name;
-      const isMain =
-        overrides.mainAccount === acct.name || (!overrides.mainAccount && sortOrder === 0) ? 1 : 0;
-      const includeInTotal = (overrides.includeInTotal[acct.name] ?? true) ? 1 : 0;
+      const type = typeOf(acct);
+      const isMain = acct === main ? 1 : 0;
+      // A loan stays out of the total balance, as when one is added by hand.
+      const includeInTotal = type === 'loan' ? 0 : 1;
       const icon = ACCOUNT_TYPE_EMOJI[type];
       await tx.exec(
         `INSERT INTO accounts (
@@ -132,7 +143,7 @@ export async function runMonefyImport(
           credit_limit_minor, statement_day, due_day, pay_from_account_id,
           color, icon, starts_on, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?)`,
-        [id, finalName, type, acct.currency, acct.openingBalanceMinor, isMain, includeInTotal, icon, '', now],
+        [id, acct.name, type, acct.currency, 0, isMain, includeInTotal, icon, '', now],
       );
       await logCreateSnapshot(
         db,
@@ -140,10 +151,10 @@ export async function runMonefyImport(
         id,
         {
           id,
-          name: finalName,
+          name: acct.name,
           type,
           currency: acct.currency,
-          opening_balance_minor: acct.openingBalanceMinor,
+          opening_balance_minor: 0,
           is_main: isMain,
           include_in_total: includeInTotal,
           credit_limit_minor: null,
@@ -158,13 +169,17 @@ export async function runMonefyImport(
         },
         { ...log, exec: tx },
       );
-      sortOrder++;
     }
 
-    let catSort = 0;
+    const newCategories = plan.categories.filter((c) => !c.existingId);
+    categoriesCreated = newCategories.length;
     for (const cat of plan.categories) {
+      if (cat.existingId) categoryIds.set(cat.key, cat.existingId);
+    }
+    let catSort = 0;
+    for (const cat of newCategories) {
       const id = uuid();
-      categoryIds.set(cat.name, id);
+      categoryIds.set(cat.key, id);
       const icon = guessCategoryEmoji(cat.name, cat.kind);
       await tx.exec(
         `INSERT INTO categories (id, parent_id, name, kind, icon, color, sort_order, created_at)
@@ -194,8 +209,8 @@ export async function runMonefyImport(
     for (const t of plan.transactions) {
       step();
       const accountId = accountIds.get(t.account);
-      const categoryId = categoryIds.get(t.category);
-      if (!accountId || !categoryId) continue;
+      const categoryId = t.category ? categoryIds.get(t.category)! : null;
+      if (!accountId) continue;
       const signed = t.kind === 'expense' ? -t.amountMinor : t.amountMinor;
       const txId = uuid();
       await tx.exec(
@@ -227,8 +242,8 @@ export async function runMonefyImport(
 
     for (const tr of plan.transfers) {
       step();
-      const fromId = accountIds.get(tr.fromAccount);
-      const toId = accountIds.get(tr.toAccount);
+      const fromId = accountIds.get(tr.from);
+      const toId = accountIds.get(tr.to);
       if (!fromId || !toId) continue;
       const a = uuid();
       const b = uuid();
@@ -279,22 +294,11 @@ export async function runMonefyImport(
         { ...log, exec: tx },
       );
     }
-
-    await tx.exec(
-      `INSERT INTO meta (key, value) VALUES (?, 'true')
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      [SETTINGS_KEYS.ONBOARDED],
-    );
-    await tx.exec(
-      `INSERT INTO meta (key, value) VALUES (?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      [SETTINGS_KEYS.DEFAULT_CURRENCY, plan.currency],
-    );
   });
 
   return {
-    accountsCreated: plan.accounts.length,
-    categoriesCreated: plan.categories.length,
+    accountsCreated,
+    categoriesCreated,
     transactionsCreated: plan.transactions.length,
     transfersCreated: plan.transfers.length,
   };

@@ -4,7 +4,7 @@
 //   npm run dev          (in another terminal)
 //   node scripts/screenshots.mjs
 //
-// It onboards a fresh browser, imports a generated Monefy CSV (a few months of
+// It onboards a fresh browser, imports a generated CSV (a few months of
 // ordinary spending) and saves WebP images to public/screens/.
 import { mkdir } from 'node:fs/promises';
 import { chromium } from '@playwright/test';
@@ -29,24 +29,16 @@ const pick = (list) => list[Math.floor(rand() * list.length)];
 
 function bookCsv() {
   const rows = [];
-  const fmt = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const add = (d, account, category, amount, note = '') => {
-    if (d > today) return;
-    rows.push([fmt(d), account, category, amount.toFixed(2), 'USD', amount.toFixed(2), 'USD', note]);
+  const row = (d, type, account, to, category, amount, note) => {
+    if (d <= today) rows.push([d.toLocaleDateString('en-CA'), type, account, to, category, amount.toFixed(2), note]);
   };
-  const transfer = (d, from, to, amount, note) => {
-    add(d, from, `To '${to}'`, -amount, note);
-    add(d, to, `From '${from}'`, amount, note);
-  };
+  const add = (d, account, category, amount, note = '') =>
+    row(d, amount < 0 ? 'expense' : 'income', account, '', category, Math.abs(amount), note);
+  const transfer = (d, from, to, amount, note) => row(d, 'transfer', from, to, '', amount, note);
 
   const start = new Date(today.getFullYear(), today.getMonth() - MONTHS + 1, 1);
-  add(start, 'Checking', "Initial balance 'Checking'", 3200);
-  add(start, 'Savings', "Initial balance 'Savings'", 8500);
-  add(start, 'Cash', "Initial balance 'Cash'", 120);
-  add(start, 'Credit card', "Initial balance 'Credit card'", 0);
-
   for (let m = 0; m < MONTHS; m++) {
     const day = (n) => new Date(start.getFullYear(), start.getMonth() + m, n);
     const month = day(1).toLocaleString('en-US', { month: 'long' });
@@ -73,8 +65,8 @@ function bookCsv() {
   add(new Date(start.getFullYear(), start.getMonth() + 3, 15), 'Checking', 'Salary', 600, 'Quarterly bonus');
   add(new Date(start.getFullYear(), start.getMonth() + 4, 23), 'Credit card', 'Gifts', -72, 'Birthday present');
 
-  rows.sort((a, b) => a[0].split('/').reverse().join('').localeCompare(b[0].split('/').reverse().join('')));
-  const header = 'date,account,category,amount,currency,converted amount,currency,description';
+  rows.sort((a, b) => a[0].localeCompare(b[0]));
+  const header = 'Date,Type,Account,To account,Category,Amount,Note';
   return [header, ...rows.map((r) => r.map((c) => (/[,"]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(','))].join('\n');
 }
 
@@ -89,12 +81,19 @@ async function onboard(page) {
 
 async function importBook(page) {
   await page.goto(`${BASE}/settings#data`);
-  await page.getByRole('button', { name: 'Import Monefy CSV' }).click();
+  await page.getByRole('button', { name: 'Import CSV' }).click();
   await page
     .locator('input[type="file"][accept*="csv"]')
     .setInputFiles({ name: 'household.csv', mimeType: 'text/csv', buffer: Buffer.from(bookCsv()) });
-  await page.getByLabel('Import from Monefy').getByRole('button', { name: 'Replace and import', exact: true }).click();
-  await page.getByText(/Imported .*transactions/).waitFor({ timeout: 60_000 });
+  await page.getByLabel('Import a CSV file').getByRole('button', { name: 'Import', exact: true }).click();
+  await page.getByText(/^Imported .*entries/).waitFor({ timeout: 60_000 });
+  // What each account held before the first entry.
+  await page.evaluate(async () => {
+    const db = await window.__copperDb;
+    for (const [name, minor] of [['Checking', 320000], ['Savings', 850000], ['Cash', 12000]]) {
+      await db.exec(`UPDATE accounts SET opening_balance_minor = ?, starts_on = '' WHERE name = ?`, [minor, name]);
+    }
+  });
 }
 
 async function open(page, path) {

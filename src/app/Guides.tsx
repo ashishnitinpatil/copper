@@ -74,35 +74,63 @@ export function ForCouples() {
   );
 }
 
-export function FromMonefy() {
+export function ImportGuide() {
   return (
-    <LegalPage title="Moving from Monefy" updated={UPDATED}>
+    <LegalPage title="Importing a CSV file" updated={UPDATED}>
       <p>
-        Copper reads Monefy’s CSV export, so your history comes with you: accounts, categories, every entry and the
-        transfers between your accounts. It takes a few minutes, and you can check everything before anything is
-        saved.
+        Have your spending in a spreadsheet, a bank’s download or another app? Save it as a CSV file and Copper can bring
+        it in: entries, accounts, categories and transfers. You see what it found before anything is saved.
       </p>
 
       <section>
-        <h2>1. Export from Monefy</h2>
-        <p>
-          In Monefy, use the export option in its settings to save your records as a CSV file, and get that file onto
-          the device you’ll use Copper on (email it to yourself, or save it to Google Drive).
-        </p>
+        <h2>What the file needs</h2>
+        <ul>
+          <li>
+            <strong>Date</strong>, like 2026-11-08 or 8 Nov 2026. If 03/04 could be March or April, Copper asks.
+          </li>
+          <li>
+            <strong>Amount</strong>. Or two columns, <strong>Money out</strong> and <strong>Money in</strong> (Debit and
+            Credit work too).
+          </li>
+        </ul>
       </section>
 
       <section>
-        <h2>2. Import into Copper</h2>
+        <h2>What you can add</h2>
         <ul>
           <li>
-            <Link to="/welcome">Set up Copper</Link> first if you haven’t, then open Settings › Your data › Import
-            Monefy CSV and choose the file.
+            <strong>Type</strong>: expense, income or transfer. Without it, a minus means money out, and if nothing has a
+            minus, everything is spending.
           </li>
           <li>
-            Copper shows what it found before importing. You can rename accounts, say which are cards, bank accounts or
-            loans, pick your main account, and choose whether to add to what’s already in Copper or replace it.
+            <strong>Account</strong>: where it was paid from or received. Without it, entries go to your main account.
           </li>
-          <li>Transfers between accounts come across as transfers, not as spending and income.</li>
+          <li>
+            <strong>To account</strong>: for a transfer, where the money went.
+          </li>
+          <li>
+            <strong>Category</strong>, <strong>Note</strong>, and <strong>Currency</strong> (like USD).
+          </li>
+        </ul>
+        <p>The order of the columns doesn’t matter, and Copper ignores any others.</p>
+      </section>
+
+      <section>
+        <h2>How to import it</h2>
+        <ul>
+          <li>
+            <Link to="/welcome">Set up Copper</Link> first if you haven’t, then open Settings › Your data › Import CSV. You
+            can download a template there.
+          </li>
+          <li>
+            Choose the file. Copper shows the first few entries as it reads them, and you pick which of your accounts each
+            one goes to, or make a new one.
+          </li>
+          <li>
+            Rows that are already in Copper are left out. Ones that look the same but are a few days apart, like a card
+            payment the bank posted later, are left out too unless you say otherwise.
+          </li>
+          <li>Card companies sometimes show purchases as plus and payments as minus. One tick turns them round.</li>
           <li>
             If you sync through Google Drive, Copper keeps a copy of your book from just before the import, so you can
             go back if something looks wrong.
@@ -111,21 +139,11 @@ export function FromMonefy() {
       </section>
 
       <section>
-        <h2>3. Catch up on anything since</h2>
+        <h2>If your file looks different</h2>
         <p>
-          If you’ve kept going in Monefy for a while, or have entries only on a bank statement, use Add › Add several.
-          Paste rows from a spreadsheet or statement and Copper flags the ones that are already in, so you add only what’s
-          missing.
+          Give it to an AI assistant along with the template, and ask it to match them. The company behind your AI sees
+          whatever you give it. For just a few rows, paste them into Add › Add several instead.
         </p>
-      </section>
-
-      <section>
-        <h2>What’s different in Copper</h2>
-        <ul>
-          <li>Your data stays on your device and in your own Google Drive. There’s no Copper account or server.</li>
-          <li>Two people can keep one book, each from their own phone. See <Link to="/for-couples">Copper for couples</Link>.</li>
-          <li>It’s an installable web app: the same book on a phone and a computer, and it works offline.</li>
-        </ul>
       </section>
     </LegalPage>
   );

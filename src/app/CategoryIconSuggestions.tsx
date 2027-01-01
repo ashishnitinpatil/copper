@@ -19,7 +19,7 @@ function hasNoIconOfItsOwn(c: Category): boolean {
 }
 
 /**
- * Categories still on the placeholder icon (common after a Monefy import) get
+ * Categories still on the placeholder icon (common after an import) get
  * a one-step review: an icon suggested from each name, ticked by default,
  * applied together. Hidden when there's nothing to suggest.
  */

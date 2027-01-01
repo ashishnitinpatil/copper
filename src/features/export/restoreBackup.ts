@@ -106,7 +106,7 @@ const REQUIRED_FKS: Record<string, string[]> = {
  * foreign keys to match. Re-using the original primary keys is what corrupts
  * cr-sqlite (the deleted keys are tombstoned, and resurrecting them at scale
  * malforms the CRDT clock) — fresh ids avoid that entirely, the same way the
- * Monefy importer does. Pure, so the remapping is unit-testable without a DB.
+ * CSV import does. Pure, so the remapping is unit-testable without a DB.
  *
  * `newId` is injectable purely so tests can assert the remapping deterministically.
  */

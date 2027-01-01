@@ -25,6 +25,19 @@ date,amount,type,account,category,note
 
 Copper also reads a spreadsheet copy or a bank's CSV export directly: it finds Date, Amount, Debit/Credit and Description columns by name, or by their contents, and treats negative amounts as money out.
 
+## Longer histories: importing a CSV file
+
+For more than a few dozen rows, or to bring accounts, categories and transfers over from another app, make a CSV file the person can import in Settings → Your data → Import CSV:
+
+```csv
+Date,Amount,Type,Account,To account,Category,Note,Currency
+2026-11-01,3200,income,Bank,,Salary,November salary,USD
+2026-11-02,45.90,expense,Credit card,,Groceries,"Milk, eggs, bread",USD
+2026-11-03,200,transfer,Bank,Cash,,From the ATM,USD
+```
+
+Only Date and Amount are needed. Unlike "Add several", an import creates accounts and categories it doesn't find, and takes transfers between the person's own accounts (one row each, with To account). A transfer between two currencies can't be imported. Rows with the same account and amount as an entry already in Copper, dated within a few days of it, are left out unless the person chooses otherwise.
+
 ## More
 
 - [Home](https://copper.ashishnitinpatil.com/): what Copper does

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { lineIconFor } from './Glyph';
 import { ACCOUNT_ICON_GROUPS, CATEGORY_ICON_GROUPS } from './IconPicker';
 
-// Every icon Copper hands out itself — defaults, Monefy import, the pickers —
+// Every icon Copper hands out itself — defaults, the CSV import, the pickers —
 // must draw as a line icon, or it shows up as a stray emoji.
 const quotedEmoji = (file: string) =>
   [...readFileSync(file, 'utf8').matchAll(/'([^\x00-\x7F][^']{0,8})'/g)].map((m) => m[1]);
@@ -14,7 +14,7 @@ describe('line icons', () => {
       ...CATEGORY_ICON_GROUPS.flatMap((g) => g.icons),
       ...ACCOUNT_ICON_GROUPS.flatMap((g) => g.icons),
       ...quotedEmoji('src/db/seed.ts'),
-      ...quotedEmoji('src/features/import/importMonefy.ts'),
+      ...quotedEmoji('src/features/import/runImport.ts'),
       ...quotedEmoji('src/app/Tags.tsx'),
     ];
     expect(assigned.length).toBeGreaterThan(100);

@@ -814,7 +814,7 @@ export function QuickEntry() {
           </div>
 
           {/* Phones and tablets: categories open in a sheet from right under the
-              keypad (Monefy's flow), not a grid further down that needs
+              keypad, not a grid further down that needs
               scrolling to. */}
           {mode !== 'transfer' && (
             <div className="lg:hidden">

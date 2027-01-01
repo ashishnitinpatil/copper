@@ -225,7 +225,7 @@ export function Dashboard() {
     {
       done: recent.length > 0,
       label: 'Record your first transaction',
-      desc: 'Tap Add to log an expense or income.',
+      desc: 'Tap Add to log an expense or income. Have them in a spreadsheet? Import it in Settings › Your data.',
       to: '/add',
       cta: 'Add',
     },

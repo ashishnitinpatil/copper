@@ -1,4 +1,4 @@
-import { parseCsv } from '@/features/import/parseMonefy';
+import { parseCsv } from '@/features/import/parseCsv';
 import type { Account, Category } from '@/db/types';
 
 // Rows pasted from a spreadsheet, a CSV, a bank statement or an AI's reply,
@@ -19,7 +19,17 @@ export interface PastedRow {
   note: string;
 }
 
-type Field = 'date' | 'amount' | 'kind' | 'account' | 'category' | 'note' | 'out' | 'in';
+/** A row as a CSV import reads it: also transfers and currencies. */
+export interface SheetRow extends PastedRow {
+  transfer: boolean;
+  negative: boolean;
+  toAccount: string;
+  currency: string;
+  /** The row as written, to show when it can't be used. */
+  text: string;
+}
+
+type Field = 'date' | 'amount' | 'kind' | 'account' | 'to' | 'category' | 'note' | 'currency' | 'out' | 'in';
 
 // Header words, as banks, spreadsheets and people write them.
 const HEADERS: [Field, RegExp][] = [
@@ -29,6 +39,8 @@ const HEADERS: [Field, RegExp][] = [
   ['in', /^(credit|credits|deposit|deposits|money in|paid in|received|cr)( amount)?$/],
   ['kind', /^(type|kind|expense\/income|income\/expense|direction)$/],
   ['account', /^(account|account name|wallet|card|paid from|source)$/],
+  ['to', /^(to|to account|transfer to|paid to account)$/],
+  ['currency', /^(currency|ccy|currency code)$/],
   ['category', /^(category|categories|cat|group)$/],
   ['note', /^(note|notes|description|details|narration|memo|payee|merchant|remarks|particulars|item|what|comment)$/],
 ];
@@ -95,6 +107,18 @@ export function localDateOrder(currency: string): DateOrder {
   }
 }
 
+/** True when n/n/yyyy dates could be read either way round. */
+export function ambiguousDates(cells: string[]): boolean {
+  let any = false;
+  for (const c of cells) {
+    const m = /^\s*(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/.exec(c);
+    if (!m) continue;
+    if (+m[1] > 12 || +m[2] > 12) return false;
+    if (m[1] !== m[2]) any = true;
+  }
+  return any;
+}
+
 function readKind(cell: string): Kind | null {
   const c = cell.trim().toLowerCase();
   if (/^(exp|debit|dr\b|out|spent|spend|paid|withdraw|purchase|payment)/.test(c)) return 'expense';
@@ -124,6 +148,9 @@ function splitSign(cell: string): { negative: boolean; amount: string; kind: Kin
   return { negative, amount: t.trim(), kind };
 }
 
+/** "0.00", as some banks fill the column that doesn't apply. */
+const isZero = (c: string) => /^[^1-9]*$/.test(c);
+
 const looksLikeAmount = (c: string) => /^[^\d]{0,4}\(?[-+]?[^\d]{0,4}\d[\d,.\s]*\)?(\s*(dr|cr)\.?)?$/i.test(c.trim());
 
 /**
@@ -133,17 +160,33 @@ const looksLikeAmount = (c: string) => /^[^\d]{0,4}\(?[-+]?[^\d]{0,4}\d[\d,.\s]*
  * and the first other column is the note.
  */
 export function parsePasted(text: string, fallbackOrder: DateOrder = 'dmy'): PastedRow[] {
+  return readSheet(text, fallbackOrder).rows.map(({ date, amount, kind, account, category, note }) => ({
+    date,
+    amount,
+    kind,
+    account,
+    category,
+    note,
+  }));
+}
+
+/** The same reading, with everything a CSV import needs. */
+export function readSheet(
+  text: string,
+  fallbackOrder: DateOrder = 'dmy',
+): { rows: SheetRow[]; columns: string[]; ambiguous: boolean } {
+  const none = { rows: [], columns: [], ambiguous: false };
   const body = text
     .split(/\r?\n/)
     .filter((l) => !/^\s*```/.test(l))
     .join('\n')
     .trim();
-  if (!body) return [];
+  if (!body) return none;
   const first = body.split('\n')[0];
   const delimiter = first.includes('\t') ? '\t' : first.split(';').length > first.split(',').length ? ';' : ',';
   let rows = parseCsv(body, delimiter).map((r) => r.map((c) => c.trim()));
   rows = rows.filter((r) => r.some((c) => c !== ''));
-  if (rows.length === 0) return [];
+  if (rows.length === 0) return none;
 
   const width = Math.max(...rows.map((r) => r.length));
   let fields: (Field | null)[] = rows[0].map(headerField);
@@ -180,12 +223,13 @@ export function parsePasted(text: string, fallbackOrder: DateOrder = 'dmy'): Pas
       amount = s.amount;
       negative = s.negative;
       kind ??= s.kind;
-    } else if (cell(r, 'out')) {
+    } else if (cell(r, 'out') && !(isZero(cell(r, 'out')) && cell(r, 'in'))) {
       amount = splitSign(cell(r, 'out')).amount;
-      kind ??= 'expense';
+      // The column it's in says which way it went, whatever the type is called.
+      kind = 'expense';
     } else if (cell(r, 'in')) {
       amount = splitSign(cell(r, 'in')).amount;
-      kind ??= 'income';
+      kind = 'income';
     }
     return {
       row: {
@@ -195,20 +239,30 @@ export function parsePasted(text: string, fallbackOrder: DateOrder = 'dmy'): Pas
         account: cell(r, 'account'),
         category: cell(r, 'category'),
         note: cell(r, 'note'),
+        transfer: /^transfer/i.test(cell(r, 'kind')),
+        negative,
+        toAccount: cell(r, 'to'),
+        currency: cell(r, 'currency'),
+        text: r.join(', '),
       },
-      negative,
+      payment: /^payment/i.test(cell(r, 'kind')),
     };
   });
   // Signed amounts, as on a statement: minus is money out, the rest money in.
   // Without any minus they're all spending, as people list what they spent.
-  const signed = parsed.some((p) => p.negative);
-  return parsed.map(({ row, negative }) => ({
-    ...row,
-    kind: row.kind ?? (signed && !negative ? 'income' : row.amount ? 'expense' : null),
-  }));
+  // A card's own "Payment" row with a plus there is money paid to the card.
+  const signed = parsed.some((p) => p.row.negative);
+  return {
+    rows: parsed.map(({ row, payment }) => ({
+      ...row,
+      kind: (signed && payment && col('amount') >= 0 ? null : row.kind) ?? (signed && !row.negative ? 'income' : row.amount ? 'expense' : null),
+    })),
+    columns: fields.filter((f) => f !== null),
+    ambiguous: ambiguousDates(rows.map((r) => r[col('date')] ?? '')),
+  };
 }
 
-const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+export const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 
 /** The account with this name, if exactly one has it. */
 export function matchAccount(name: string, accounts: Account[]): string | null {
@@ -266,9 +320,15 @@ const dayNumber = (d: string) => Date.parse(`${d}T00:00:00Z`) / 86_400_000;
  */
 export function findAlreadyAdded<E extends Existing>(rows: Candidate[], existing: E[]): Map<number, E> {
   const pairs: { row: Candidate; tx: E; gap: number }[] = [];
+  const byAmount = new Map<string, E[]>();
+  for (const tx of existing) {
+    const k = `${tx.account_id}|${tx.amount_minor}`;
+    const list = byAmount.get(k);
+    if (list) list.push(tx);
+    else byAmount.set(k, [tx]);
+  }
   for (const row of rows) {
-    for (const tx of existing) {
-      if (tx.account_id !== row.accountId || tx.amount_minor !== row.amountMinor) continue;
+    for (const tx of byAmount.get(`${row.accountId}|${row.amountMinor}`) ?? []) {
       const gap = Math.abs(dayNumber(tx.occurred_on) - dayNumber(row.date));
       if (gap <= SAME_ENTRY_DAYS) pairs.push({ row, tx, gap });
     }

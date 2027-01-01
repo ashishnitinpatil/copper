@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { resetAndLoad, waitForDB, selectCombobox, ENTRY_ROWS } from './helpers';
 
-const SAMPLE_CSV = fileURLToPath(new URL('./fixtures/monefy-sample.csv', import.meta.url));
+const SAMPLE_CSV = fileURLToPath(new URL('./fixtures/import-sample.csv', import.meta.url));
 
 async function addExpense(page: Page, amount: string, category: RegExp) {
   for (const ch of amount) await page.getByRole('button', { name: ch, exact: true }).click();
@@ -108,12 +108,12 @@ test.describe('Undo (Ctrl+Z)', () => {
   test('an import is too big to undo, and points to backups', async ({ page }) => {
     await page.goto('/settings#data');
     await waitForDB(page);
-    await page.getByRole('button', { name: 'Import Monefy CSV' }).click();
+    await page.getByRole('button', { name: 'Import CSV' }).click();
     await page.locator('input[type="file"][accept*="csv"]').setInputFiles(SAMPLE_CSV);
-    await page.getByLabel('Import from Monefy').getByRole('button', { name: 'Replace and import', exact: true }).click();
-    await expect(page.getByText(/Imported .*transactions/)).toBeVisible();
+    await page.getByLabel('Import a CSV file').getByRole('button', { name: 'Import', exact: true }).click();
+    await expect(page.getByText(/^Imported 3 entries/)).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByLabel('Import from Monefy')).toHaveCount(0);
+    await expect(page.getByLabel('Import a CSV file')).toHaveCount(0);
     await undo(page);
     await expect(page.getByRole('status')).toContainText('restore a backup');
   });

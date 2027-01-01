@@ -218,7 +218,7 @@ test.describe('Loans', () => {
   });
 
   test('a loan without terms stays a plain balance, and paying into it a plain transfer', async ({ page }) => {
-    // Like a debt between friends brought over from Monefy.
+    // Like a debt between friends brought over from another app.
     await resetAndLoad(page, '/accounts');
     await page.getByRole('button', { name: '+ New account' }).click();
     await page.getByLabel('Name').fill('Dad');

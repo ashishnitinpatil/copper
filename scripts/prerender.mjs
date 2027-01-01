@@ -22,10 +22,10 @@ const PAGES = [
       'A free money tracker for couples: you and your partner each sign in with your own Google account and keep one shared book, from either phone. Free, with no ads.',
   },
   {
-    route: '/from-monefy',
-    file: 'dist/from-monefy.html',
+    route: '/import-csv',
+    file: 'dist/import-csv.html',
     description:
-      'A free Monefy alternative. Move from Monefy to Copper: import your Monefy CSV export with its accounts, categories and transfers, check it before saving, then catch up from a bank statement.',
+      'Import your spending into Copper from a spreadsheet, a bank or another app. The CSV needs only a date and an amount; see the optional columns and check everything before it’s saved.',
   },
   {
     route: '/privacy',

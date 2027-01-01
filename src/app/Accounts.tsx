@@ -23,6 +23,7 @@ import {
 } from '@/db/queries/accounts';
 import { mergeAccount, previewAccountMerge } from '@/db/queries/merge';
 import { MergeInto } from '@/components/MergeInto';
+import { ACCOUNT_TYPES } from './accountTypes';
 import type { Account, AccountType } from '@/db/types';
 import { parseAmount, fromMinor, formatMoney, CURRENCY_OPTIONS } from '@/lib/money';
 import { Money } from '@/components/ui/Money';
@@ -63,15 +64,6 @@ import { lastStatementDate, type CardBill } from '@/features/creditCards/stateme
 import { getSavedOrder, ORDER_OPTIONS, saveOrder, useSortedAccounts, type AccountOrder } from '@/components/accountOrder';
 
 // Offered on top of the default (the account type's own icon).
-
-const ACCOUNT_TYPES: { value: AccountType; label: string }[] = [
-  { value: 'cash', label: 'Cash' },
-  { value: 'bank', label: 'Bank' },
-  { value: 'credit_card', label: 'Credit card' },
-  { value: 'wallet', label: 'Wallet' },
-  { value: 'loan', label: 'Loan' },
-  { value: 'other', label: 'Other' },
-];
 
 type CountedFilter = 'all' | 'counted' | 'not-counted';
 
@@ -434,7 +426,7 @@ function AccountCard({
   // The bill shown on the card: one the statement actually asked for.
   const shown = bill && bill.amount > 0 ? bill : undefined;
   // A loan with its terms filled in gets the loan view. Without them (say, a
-  // debt between friends brought over from Monefy) it's a plain balance, which
+  // debt between friends brought over from another app) it's a plain balance, which
   // may run either way.
   const isLoan =
     account.type === 'loan' &&

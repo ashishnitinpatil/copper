@@ -574,13 +574,14 @@ export function describeGroup(L: Lookups, group: DescribableGroup): Description 
           : { text: `made ${plural(group.total, 'change')}`, detail: null, changes: [] };
       return { ...inner, text: `${inner.text} (undo)` };
     }
-    case 'monefy-import': {
+    case 'monefy-import': // what older imports were recorded as
+    case 'csv-import': {
       const parts = [
         txs ? plural(txs, 'transaction') : '',
         count(group, 'account') ? plural(count(group, 'account'), 'account') : '',
         count(group, 'category') ? plural(count(group, 'category'), 'category', 'categories') : '',
       ].filter(Boolean);
-      return { text: `imported ${joinList(parts) || 'data'} from Monefy`, detail: null, changes: [] };
+      return { text: `imported ${joinList(parts) || 'data'} from a file`, detail: null, changes: [] };
     }
     case 'bulk-add':
       return { text: `added ${plural(txs, 'transaction')}`, detail: null, changes: [] };

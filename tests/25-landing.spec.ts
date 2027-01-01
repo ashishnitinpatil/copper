@@ -81,8 +81,8 @@ test.describe('Landing', () => {
     await faq.getByRole('link', { name: 'Copper for couples' }).click();
     await expect(page).toHaveURL(/\/for-couples$/);
     await expect(page).toHaveTitle('A shared expense tracker for couples · Copper');
-    await page.getByRole('link', { name: 'Moving from Monefy' }).click();
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Moving from Monefy');
+    await page.getByRole('link', { name: 'Importing a CSV' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Importing a CSV file');
     expect(await page.evaluate(() => indexedDB.databases().then((d) => d.length))).toBe(0);
   });
 });

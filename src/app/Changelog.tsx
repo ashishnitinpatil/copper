@@ -25,6 +25,14 @@ const RELEASES: Release[] = [
         ],
       },
       {
+        title: 'Importing a CSV file',
+        items: [
+          'Bring in a spreadsheet, your bank’s download or another app’s export from Settings › Your data. It needs only a date and an amount, and there’s a template to start from.',
+          'An import now adds to what you have: you pick the account for each, and rows already in Copper are left out.',
+          'It takes the place of the Monefy import.',
+        ],
+      },
+      {
         title: 'Getting started',
         items: [
           'Setting up is now one short screen, and then you add your first expense. Already have a book, or joining your partner? Sign in with Google from there.',

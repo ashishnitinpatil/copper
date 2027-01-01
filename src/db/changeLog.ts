@@ -33,7 +33,7 @@ export const ENTITY_TABLE: Record<ChangeEntity, string> = {
 export interface LogOptions {
   /** Groups rows from one bulk operation (an import, a multi-select action). */
   batchId?: string | null;
-  /** Where the change came from, e.g. 'monefy-import', 'bulk-delete'. */
+  /** Where the change came from, e.g. 'csv-import', 'bulk-delete'. */
   source?: string | null;
   /** Write through an open transaction so the log entry is atomic with the change. */
   exec?: Exec;

@@ -190,15 +190,15 @@ test.describe('Transactions paging', () => {
   test('shows 50 past entries, loads more, and scheduled ones never crowd them out', async ({ page }) => {
     await resetAndLoad(page, '/settings#data');
     await waitForDB(page);
-    await page.getByRole('button', { name: 'Import Monefy CSV' }).click();
+    await page.getByRole('button', { name: 'Import CSV' }).click();
     await page
       .locator('input[type="file"][accept*="csv"]')
-      .setInputFiles(fileURLToPath(new URL('./fixtures/monefy-paging.csv', import.meta.url)));
+      .setInputFiles(fileURLToPath(new URL('./fixtures/import-paging.csv', import.meta.url)));
     await page
-      .getByLabel('Import from Monefy')
-      .getByRole('button', { name: 'Replace and import', exact: true })
+      .getByLabel('Import a CSV file')
+      .getByRole('button', { name: 'Import', exact: true })
       .click();
-    await expect(page.getByText(/Imported .*transactions/)).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText(/^Imported 120 entries/)).toBeVisible({ timeout: 30000 });
 
     await page.goto('/transactions');
     await waitForDB(page);

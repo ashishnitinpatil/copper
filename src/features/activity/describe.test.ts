@@ -217,7 +217,7 @@ describe('bulk operations', () => {
       ],
       entries: [],
     });
-    expect(d.text).toBe(`imported ${(11720).toLocaleString()} transactions, 26 accounts and 68 categories from Monefy`);
+    expect(d.text).toBe(`imported ${(11720).toLocaleString()} transactions, 26 accounts and 68 categories from a file`);
   });
 
   it('names both sides of a merge', () => {

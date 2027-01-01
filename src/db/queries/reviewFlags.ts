@@ -118,7 +118,7 @@ export async function runAnomalyScanner(db: DB): Promise<number> {
   // Future-dated transactions that look like part of a recurring series are expected, not
   // suspicious. A "series" is any other transaction sharing the same account + amount
   // (past OR future), regardless of whether there's a formal recurring_rules row
-  // (Monefy-imported series arrive as raw dated rows without a rule link, and sometimes
+  // (Imported series arrive as raw dated rows without a rule link, and sometimes
   // with no prior occurrence if the user just imported forward-scheduled entries).
   await db.exec(
     `DELETE FROM review_flags

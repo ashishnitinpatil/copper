@@ -65,7 +65,7 @@ const FEATURES: Feature[] = [
   {
     icon: ArrowLeftRight,
     title: 'Bring your history',
-    desc: 'Moving from Monefy? Import its CSV export. Or paste rows from a bank statement or a spreadsheet.',
+    desc: 'Import a CSV file from a spreadsheet, your bank or another app, or paste in a few rows.',
   },
   {
     icon: Bot,
@@ -164,9 +164,9 @@ const FAQ: { q: string; a: string; link?: { to: string; label: string } }[] = [
     a: 'Yes. Install it from your browser on a phone or computer and it opens like any other app. It works without a connection and syncs when you’re back online.',
   },
   {
-    q: 'Can I bring my data from Monefy or a bank statement?',
-    a: 'Yes. Copper imports Monefy’s CSV export, and you can paste rows from a bank statement or spreadsheet. It points out the ones that are already in, so you only add what’s missing.',
-    link: { to: '/from-monefy', label: 'Moving from Monefy' },
+    q: 'Can I bring in my spreadsheet or bank statement?',
+    a: 'Yes, as a CSV file, or by pasting rows in. It only needs a date and an amount; there’s a template for the rest. Copper leaves out rows that are already in, so you only add what’s missing.',
+    link: { to: '/import-csv', label: 'What the file needs' },
   },
   {
     q: 'Does an AI see my spending?',
@@ -502,7 +502,7 @@ export function Landing() {
           </span>
           <span className="flex flex-wrap justify-center gap-x-4 gap-y-2">
             <Link to="/for-couples" className="hover:text-[#33241A]">For couples</Link>
-            <Link to="/from-monefy" className="hover:text-[#33241A]">Moving from Monefy</Link>
+            <Link to="/import-csv" className="hover:text-[#33241A]">Importing a CSV</Link>
             <Link to="/privacy" className="hover:text-[#33241A]">Privacy</Link>
             <Link to="/terms" className="hover:text-[#33241A]">Terms</Link>
             <Link to="/changelog" className="hover:text-[#33241A]">What’s new</Link>

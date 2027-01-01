@@ -1,11 +1,11 @@
-import { createBrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppShell } from './AppShell';
 import { Landing } from './Landing';
 import { WelcomeGate } from './WelcomeGate';
 import { JoinRoute } from './JoinRoute';
 import { Privacy, Terms } from './Legal';
 import { Changelog } from './Changelog';
-import { ForCouples, FromMonefy } from './Guides';
+import { ForCouples, ImportGuide } from './Guides';
 import { Root } from './Root';
 import { pages } from './pages';
 
@@ -35,7 +35,9 @@ export const router = createBrowserRouter([
       { path: '/terms', element: <Terms /> },
       { path: '/changelog', element: <Changelog /> },
       { path: '/for-couples', element: <ForCouples /> },
-      { path: '/from-monefy', element: <FromMonefy /> },
+      { path: '/import-csv', element: <ImportGuide /> },
+      // The guide's earlier address, still in search results.
+      { path: '/from-monefy', element: <Navigate to="/import-csv" replace /> },
       {
         element: <AppShell />,
         children: [

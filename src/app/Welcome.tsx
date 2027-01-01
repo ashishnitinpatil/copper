@@ -7,6 +7,7 @@ import { Input, Select } from '@/components/ui/Input';
 import { Combobox } from '@/components/ui/Combobox';
 import { useDB } from '@/db/DBProvider';
 import { createAccount } from '@/db/queries/accounts';
+import { ACCOUNT_TYPES } from './accountTypes';
 import type { AccountType } from '@/db/types';
 import { CURRENCY_OPTIONS, parseAmount } from '@/lib/money';
 import { parseBackup, restoreBackup } from '@/features/export/restoreBackup';
@@ -25,12 +26,8 @@ import { TrustDeviceToggle } from '@/auth/TrustDeviceToggle';
 import { SpamHint } from '@/sync/SpamHint';
 import { useAppSettings } from './AppSettingsProvider';
 
-const ACCOUNT_TYPES: { value: AccountType; label: string }[] = [
-  { value: 'cash', label: 'Cash' },
-  { value: 'bank', label: 'Bank' },
-  { value: 'credit_card', label: 'Credit card' },
-  { value: 'wallet', label: 'Wallet' },
-];
+// Loans have more to fill in: they're added from Accounts.
+const FIRST_ACCOUNT_TYPES = ACCOUNT_TYPES.filter((t) => t.value !== 'loan' && t.value !== 'other');
 
 const LINK = 'text-slate-100 underline hover:text-brand-400';
 
@@ -542,7 +539,7 @@ export function Welcome() {
                       placeholder="e.g. Cash, HDFC, Amex"
                     />
                     <Select label="Type" value={type} onChange={(e) => setType(e.target.value as AccountType)}>
-                      {ACCOUNT_TYPES.map((t) => (
+                      {FIRST_ACCOUNT_TYPES.map((t) => (
                         <option key={t.value} value={t.value}>
                           {t.label}
                         </option>

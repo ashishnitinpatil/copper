@@ -40,7 +40,7 @@ money data, no analytics.
 - **Undo** — Ctrl/⌘+Z reverses your last change; press `?` for shortcuts.
 - **Backups** — automatic copies in Drive, plus downloadable backup files
   (optionally password-protected).
-- **Import from Monefy** — bring your existing history over from a CSV export.
+- **Import a CSV** — bring your history over from a spreadsheet, a bank or another app, with a template to start from.
 - **Installable** — a PWA that works offline.
 
 ## Privacy in one paragraph

@@ -117,7 +117,7 @@ export async function undoLast(db: DB, defaultCurrency: string): Promise<UndoRes
   if (!rows || rows.length === 0) {
     return { ok: false, reason: 'Nothing to undo — only changes made since you opened Copper can be undone.' };
   }
-  if (rows[0].source === 'monefy-import' || rows.length > MAX_ROWS) {
+  if (rows[0].source === 'csv-import' || rows.length > MAX_ROWS) {
     return {
       ok: false,
       reason: 'That was too big a change to undo here. To go back, restore a backup from Settings › Your data.',

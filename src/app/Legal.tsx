@@ -81,7 +81,7 @@ export function LegalPage({ title, updated = UPDATED, children }: { title: strin
         <footer className="mt-14 flex flex-wrap gap-x-5 gap-y-2 border-t border-[#E7D6C3] pt-6 text-sm text-[#7A6551]">
           <Link to="/" className="hover:text-[#33241A]">Home</Link>
           <Link to="/for-couples" className="hover:text-[#33241A]">For couples</Link>
-          <Link to="/from-monefy" className="hover:text-[#33241A]">Moving from Monefy</Link>
+          <Link to="/import-csv" className="hover:text-[#33241A]">Importing a CSV</Link>
           <Link to="/privacy" className="hover:text-[#33241A]">Privacy</Link>
           <Link to="/terms" className="hover:text-[#33241A]">Terms</Link>
           <Link to="/changelog" className="hover:text-[#33241A]">What’s new</Link>

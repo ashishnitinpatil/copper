@@ -43,7 +43,7 @@ export interface TransactionWithMeta extends Transaction {
 }
 
 // A loan with its terms filled in. A loan account without them is a plain
-// balance (say, a debt brought over from Monefy) and its transfers stay transfers.
+// balance (say, a debt brought over from another app) and its transfers stay transfers.
 const termedLoan = (a: string) =>
   `(${a}.type = 'loan' AND (${a}.loan_principal_minor IS NOT NULL OR ${a}.loan_payment_minor IS NOT NULL OR ${a}.loan_rate_bp IS NOT NULL))`;
 
