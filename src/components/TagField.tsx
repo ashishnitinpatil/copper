@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus, Tag as TagIcon } from 'lucide-react';
 import { useDB } from '@/db/DBProvider';
 import { useQuery } from '@/db/useQuery';
 import { createTag, listTags, tagNamed } from '@/db/queries/tags';
@@ -14,7 +14,8 @@ const CHIP =
 /**
  * An entry's tags, on every form that adds or edits one, with a way to make a
  * new tag by name right there (dates and a budget are added on the Tags page).
- * `compact`, for the keypad screen: only the chosen ones show until it's opened.
+ * `compact`, for the keypad screen: a button naming what's chosen, beside
+ * another field in a wrapping row, with the list under them once opened.
  */
 export function TagField({
   selected,
@@ -93,40 +94,40 @@ export function TagField({
       </span>
     );
 
-  if (compact && !open && name === null) {
+  const picker = (
+    <TagPicker tags={tags} selected={selected} onToggle={toggle}>
+      {newTag}
+    </TagPicker>
+  );
+
+  if (compact) {
+    const chosen = tags.filter((t) => selected.has(t.id));
+    const names = chosen.map((t) => t.name).join(', ');
     return (
-      <div role="group" aria-label="Tags" className="flex flex-wrap items-center gap-1.5">
-        {tags
-          .filter((t) => selected.has(t.id))
-          .map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              aria-label={`Remove tag ${t.name}`}
-              onClick={() => toggle(t.id)}
-              className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium text-slate-50"
-              style={{ borderColor: t.color ?? undefined, backgroundColor: t.color ? `${t.color}26` : undefined }}
-            >
-              {t.name} <X className="h-3 w-3" aria-hidden />
-            </button>
-          ))}
-        <button type="button" className={CHIP} onClick={() => (tags.length ? setOpen(true) : write(''))}>
-          <Plus className="h-3 w-3" aria-hidden /> Tag
+      <div role="group" aria-label="Tags" className="contents">
+        <button
+          type="button"
+          aria-label={names ? `Tags: ${names}` : 'Tag'}
+          aria-expanded={open}
+          onClick={() => {
+            setOpen(!open);
+            write(!open && tags.length === 0 ? '' : null);
+          }}
+          className={`inline-flex max-w-[45%] items-center gap-1.5 rounded-lg border px-3 py-2 text-sm ${
+            names ? 'border-brand-500/50 text-slate-50' : 'border-slate-700 text-slate-400 hover:text-slate-100'
+          }`}
+        >
+          <TagIcon className={`h-4 w-4 shrink-0 ${names ? 'text-brand-400' : 'text-slate-500'}`} aria-hidden />
+          <span className="truncate">{chosen.length > 1 ? `${chosen.length} tags` : names || 'Tag'}</span>
         </button>
+        {open && <div className="basis-full">{picker}</div>}
       </div>
     );
   }
   return (
     <div role="group" aria-label="Tags" className="space-y-1.5">
-      {!compact && <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Tags</div>}
-      <TagPicker tags={tags} selected={selected} onToggle={toggle}>
-        {newTag}
-        {compact && (
-          <button type="button" className="px-1 text-xs text-slate-400 hover:text-slate-100" onClick={() => setOpen(false)}>
-            Close
-          </button>
-        )}
-      </TagPicker>
+      <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Tags</div>
+      {picker}
     </div>
   );
 }

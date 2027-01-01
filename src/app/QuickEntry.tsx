@@ -738,14 +738,18 @@ export function QuickEntry() {
             )}
           </div>
 
-          <input
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Note (optional)"
-            aria-label="Note"
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-base text-slate-50 placeholder:text-slate-500 focus:border-brand-500 focus:outline-none"
-          />
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Note (optional)"
+              aria-label="Note"
+              className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5 text-base text-slate-50 placeholder:text-slate-500 focus:border-brand-500 focus:outline-none"
+            />
+            {/* In view above the keypad: tags stay on for the next entry. */}
+            {mode !== 'transfer' && <TagField compact selected={selectedTags} onChange={setSelectedTags} />}
+          </div>
           <NoteSuggestions notes={noteSuggestions} onPick={setNote} />
 
           <div className="grid grid-cols-2 gap-2">
@@ -787,8 +791,6 @@ export function QuickEntry() {
               Pay in instalments (you’ll set up the plan next)
             </label>
           )}
-          {/* Above the keypad: they stay on for the next entry, so they have to be in view. */}
-          {mode !== 'transfer' && <TagField compact selected={selectedTags} onChange={setSelectedTags} />}
           <div className="grid grid-cols-4 gap-2">
             {KEYS.map((k, i) => (
               <button

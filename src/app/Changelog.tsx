@@ -27,11 +27,15 @@ const RELEASES: Release[] = [
       {
         title: 'Tags',
         items: [
-          'Make a new tag while you’re adding an expense. The tags you’ve picked now show above the keypad, so you can see which ones stay on for the next entry.',
+          'Pick or make a tag while you’re adding an expense, right beside the note. It stays on for the next entry, and you can see that it does.',
           'Repeating entries keep their tags each time, and you can tag everything in Add several at once.',
           'For a trip with dates, pick which entries from those days were part of it, instead of tagging all of them, rent included.',
           'Tap an entry in a tag to open it, see what’s left of a tag’s budget, and bring back tags you’ve archived.',
         ],
+      },
+      {
+        title: 'Add several',
+        items: ['On tablets and small laptops, the list now fits the screen instead of running off its side.'],
       },
       {
         title: 'Importing a CSV file',

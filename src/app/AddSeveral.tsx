@@ -416,7 +416,7 @@ export function AddSeveral() {
       )}
 
       <div ref={grid} onPaste={onGridPaste} className="space-y-2" role="group" aria-label="Entries">
-        <div className="hidden gap-2 px-1 text-xs font-medium uppercase tracking-wide text-slate-400 md:grid md:grid-cols-[9rem_7rem_7rem_minmax(8rem,1fr)_minmax(10rem,1.2fr)_minmax(8rem,1.5fr)_2rem]">
+        <div className="hidden gap-2 px-1 text-xs font-medium uppercase tracking-wide text-slate-400 xl:grid xl:grid-cols-[9rem_7rem_7rem_minmax(8rem,1fr)_minmax(10rem,1.2fr)_minmax(8rem,1.5fr)_2rem]">
           <span>Date</span>
           <span>Amount</span>
           <span>Type</span>
@@ -431,7 +431,7 @@ export function AddSeveral() {
           return (
             <div
               key={r.key}
-              className="grid grid-cols-2 items-start gap-2 rounded-xl border border-slate-800 p-2 md:grid-cols-[9rem_7rem_7rem_minmax(8rem,1fr)_minmax(10rem,1.2fr)_minmax(8rem,1.5fr)_2rem] md:rounded-none md:border-0 md:p-0 md:px-1"
+              className="grid grid-cols-2 items-start gap-2 rounded-xl border border-slate-800 p-2 xl:grid-cols-[9rem_7rem_7rem_minmax(8rem,1fr)_minmax(10rem,1.2fr)_minmax(8rem,1.5fr)_2rem] xl:rounded-none xl:border-0 xl:p-0 xl:px-1"
             >
               <input
                 type="date"
@@ -491,7 +491,7 @@ export function AddSeveral() {
                 </select>
                 {r.wantAccount && <p className="mt-0.5 text-xs text-warning">“{r.wantAccount}” isn’t one of your accounts</p>}
               </div>
-              <div className="col-span-2 md:col-span-1">
+              <div className="col-span-2 xl:col-span-1">
                 <select
                   aria-label={label('Category')}
                   data-row={i}
@@ -520,10 +520,10 @@ export function AddSeveral() {
                 value={r.note}
                 onChange={(e) => update(r.key, { note: e.target.value })}
                 onKeyDown={(e) => onKeyDown(e, i, 'note')}
-                className={`${cell} border-slate-700 col-span-2 md:col-span-1`}
+                className={`${cell} border-slate-700 col-span-2 xl:col-span-1`}
               />
               {already.has(r.key) && (
-                <p className="col-span-2 text-xs text-warning md:col-span-6 md:col-start-1">
+                <p className="col-span-2 text-xs text-warning xl:col-span-6 xl:col-start-1">
                   Looks already in Copper: {formatHumanDate(already.get(r.key)!.occurred_on)}
                   {already.get(r.key)!.category_name ? ` · ${already.get(r.key)!.category_name}` : ''}
                   {already.get(r.key)!.note ? ` · ${already.get(r.key)!.note}` : ''}
@@ -535,7 +535,7 @@ export function AddSeveral() {
                 onClick={() =>
                   setRows((rs) => (rs.length > 1 ? rs.filter((x) => x.key !== r.key) : [blankRow({ accountId: startAccount })]))
                 }
-                className="col-span-2 justify-self-end rounded-lg p-1.5 text-slate-500 hover:bg-slate-800 hover:text-slate-200 md:col-span-1"
+                className="col-span-2 justify-self-end rounded-lg p-1.5 text-slate-500 hover:bg-slate-800 hover:text-slate-200 xl:col-span-1"
               >
                 <X size={16} aria-hidden />
               </button>

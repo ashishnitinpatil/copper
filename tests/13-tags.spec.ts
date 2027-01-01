@@ -87,7 +87,7 @@ test.describe('Tags', () => {
     await tags.getByRole('button', { name: 'Tag' }).click();
     await page.getByLabel('New tag’s name').fill('Goa trip');
     await page.getByLabel('New tag’s name').press('Enter');
-    const chosen = tags.getByRole('button', { name: 'Remove tag Goa trip' });
+    const chosen = tags.getByRole('button', { name: 'Tags: Goa trip' });
     await expect(chosen).toBeVisible();
 
     await page.getByLabel('Note', { exact: true }).fill('Taxi');
@@ -99,7 +99,7 @@ test.describe('Tags', () => {
     expect(await links(page)).toEqual([['Taxi', 'Goa trip']]);
 
     // The same name again is the same tag.
-    await tags.getByRole('button', { name: 'Tag', exact: true }).click();
+    await chosen.click();
     await tags.getByRole('button', { name: 'New tag' }).click();
     await page.getByLabel('New tag’s name').fill('goa TRIP');
     await page.getByLabel('New tag’s name').press('Enter');
@@ -107,9 +107,27 @@ test.describe('Tags', () => {
     expect(await appSql(page, 'SELECT COUNT(*) FROM tags')).toEqual([[1]]);
 
     await chosen.click();
+    await tags.getByRole('button', { name: 'Goa trip', exact: true }).click();
     await expect(chosen).toHaveCount(0);
     await page.keyboard.press('Control+z');
     await expect.poll(() => appSql(page, 'SELECT COUNT(*) FROM transactions')).toEqual([[0]]);
+  });
+
+  test('on a phone, a chosen tag leaves the category button in view', async ({ page }) => {
+    await seed(page, null, []);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/add');
+    await waitForDB(page);
+    const inView = async () => {
+      const button = (await page.getByRole('button', { name: 'Type an amount' }).boundingBox())!;
+      const nav = (await page.locator('nav:visible').last().boundingBox())!;
+      expect(button.y + button.height / 2).toBeLessThan(nav.y);
+    };
+    await inView();
+    await page.getByRole('group', { name: 'Tags' }).getByRole('button', { name: 'Tag' }).click();
+    await page.getByRole('button', { name: 'Goa trip' }).click();
+    await expect(page.getByRole('button', { name: 'Tags: Goa trip' })).toBeVisible();
+    await inView();
   });
 
   test('a repeating entry tags everything it adds, from Add and from its own form', async ({ page }) => {
@@ -170,7 +188,7 @@ test.describe('Tags', () => {
     await page.getByLabel('Category, row 1').selectOption({ index: 1 });
     await page.getByRole('group', { name: 'Tags' }).getByRole('button', { name: 'Tag' }).click();
     await page.getByRole('button', { name: 'Goa trip' }).click();
-    await expect(page.getByRole('button', { name: 'Remove tag Goa trip' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Tags: Goa trip' })).toBeVisible();
     await appSql(page, "UPDATE tags SET archived_at = 'x'");
     await page.reload();
     await waitForDB(page);
