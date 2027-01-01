@@ -57,25 +57,6 @@ test.describe('Settings — appearance & data', () => {
     await expect(html).toHaveAttribute('data-theme', 'classic');
   });
 
-  test('Welcome offers a look to try, optionally', async ({ page }) => {
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await page.goto('/welcome');
-    const local = page.getByRole('button', { name: 'Continue without an account' });
-    const look = page.getByRole('radiogroup', { name: 'Look' });
-    await local.or(look).first().waitFor();
-    if (await local.isVisible()) await local.click();
-    const html = page.locator('html');
-    await look.getByRole('radio', { name: 'Slate' }).click();
-    await expect(html).toHaveAttribute('data-theme', 'slate');
-    await expect(look.getByRole('radio', { name: 'Slate' })).toHaveAttribute('aria-checked', 'true');
-    // Match my device: Slate stays as the dark pick, the device is dark.
-    await look.getByRole('radio', { name: 'Match my device' }).click();
-    await expect(look.getByRole('radio', { name: 'Match my device' })).toHaveAttribute('aria-checked', 'true');
-    await expect(html).toHaveAttribute('data-theme', 'slate');
-    await page.emulateMedia({ colorScheme: 'light' });
-    await expect(html).toHaveAttribute('data-theme', 'copper');
-  });
-
   test('make, use, edit and delete a theme of your own', async ({ page }) => {
     await resetAndLoad(page, '/settings#preferences');
     await waitForDB(page);

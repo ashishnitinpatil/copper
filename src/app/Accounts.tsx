@@ -759,15 +759,16 @@ function AccountFormModal({ open, onClose, accounts, existing }: AccountFormModa
     setForm((f) => ({ ...f, [key]: value }));
   }, []);
 
-  // A loan shows what's owed as a plain amount, other accounts their balance:
+  // A loan or card shows what's owed as a plain amount, other accounts their balance:
   // moving between them flips the figure so the balance itself stays put.
   const changeType = (type: AccountType) =>
     setForm((f) => {
-      const flips = (f.type === 'loan') !== (type === 'loan');
+      const flips = isOwed(f.type) !== isOwed(type);
       const n = parseAmount(f.opening_input, f.currency);
       const opening_input = flips && n ? String(fromMinor(-n, f.currency)) : f.opening_input;
       // A new loan stays out of the total balance, as the checkbox below advises.
-      const include_in_total = !existing && flips ? type !== 'loan' : f.include_in_total;
+      const loanFlips = (f.type === 'loan') !== (type === 'loan');
+      const include_in_total = !existing && loanFlips ? type !== 'loan' : f.include_in_total;
       return { ...f, type, opening_input, include_in_total };
     });
 
@@ -788,7 +789,7 @@ function AccountFormModal({ open, onClose, accounts, existing }: AccountFormModa
         name: form.name.trim(),
         type: form.type,
         currency: form.currency,
-        opening_balance_minor: isLoan ? (proceeds ? 0 : -owedInput) : opening,
+        opening_balance_minor: isLoan ? (proceeds ? 0 : -owedInput) : isOwed(form.type) ? -opening : opening,
         loan_principal_minor: loan.principal,
         loan_rate_bp: loan.rateBp,
         loan_interest_method: loan.method,
@@ -896,13 +897,18 @@ function AccountFormModal({ open, onClose, accounts, existing }: AccountFormModa
         />
         <div className="grid grid-cols-2 gap-3">
           <Input
-            label={form.type === 'loan' ? 'Still owed' : 'Starting balance'}
+            label={form.type === 'loan' ? 'Still owed' : form.type === 'credit_card' ? 'Owed' : 'Starting balance'}
             labelHint={
               form.type === 'loan' ? (
                 <InfoHint label="About what's still owed" title="Still owed">
                   What you owed on the <span className="font-medium text-slate-300">Balance on</span>{' '}
                   date — the outstanding principal on your statement. For a new loan, leave it empty:
                   it’s the amount borrowed.
+                </InfoHint>
+              ) : form.type === 'credit_card' ? (
+                <InfoHint label="About what's owed" title="Owed">
+                  What you owed on the card on the <span className="font-medium text-slate-300">Balance on</span>{' '}
+                  date, as a plain amount. If you’d paid it more than you owed, put a minus in front.
                 </InfoHint>
               ) : (
                 <InfoHint label="About the starting balance" title="Starting balance">
@@ -1075,6 +1081,9 @@ function emptyForm(currency: string): FormState {
   };
 }
 
+/** Entered as what's owed, a plain amount, rather than as a balance. */
+const isOwed = (type: AccountType) => type === 'loan' || type === 'credit_card';
+
 function toForm(a: Account): FormState {
   return {
     name: a.name,
@@ -1087,8 +1096,8 @@ function toForm(a: Account): FormState {
     statement_day: a.statement_day,
     due_day: a.due_day,
     pay_from_account_id: a.pay_from_account_id,
-    // A loan shows what's owed as a plain amount (its balance is negative).
-    opening_input: String(fromMinor(a.type === 'loan' ? -a.opening_balance_minor : a.opening_balance_minor, a.currency)),
+    // A loan or card shows what's owed as a plain amount (its balance is negative).
+    opening_input: String(fromMinor(isOwed(a.type) && a.opening_balance_minor ? -a.opening_balance_minor : a.opening_balance_minor, a.currency)),
     limit_input: a.credit_limit_minor != null ? String(fromMinor(a.credit_limit_minor, a.currency)) : '',
     loan_principal_input: a.loan_principal_minor != null ? String(fromMinor(a.loan_principal_minor, a.currency)) : '',
     loan_rate_input: a.loan_rate_bp != null ? String(a.loan_rate_bp / 100) : '',

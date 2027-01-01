@@ -314,7 +314,7 @@ function ResetDeviceSection() {
     setBusy(signOut ? 'fresh' : 'reload');
     rememberRetiringIdentity(db.siteid);
     if (signOut) {
-      // Back to the welcome screen and Google sign-in.
+      // Back to the welcome screen, where they can sign in again.
       auth.signOutGoogle();
     } else if (sync.bookId && auth.google) {
       // Come back as a fresh copy of the shared book: no seeded defaults merged
@@ -369,7 +369,7 @@ function ResetDeviceSection() {
                   detail={
                     <>
                       <strong className="font-semibold text-slate-200">Starts completely fresh</strong>: back to the
-                      welcome screen and Google sign-in.
+                      welcome screen, where you can sign in again.
                     </>
                   }
                   busy={busy === 'fresh'}

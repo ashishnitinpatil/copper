@@ -80,16 +80,10 @@ function bookCsv() {
 
 async function onboard(page) {
   await page.goto(`${BASE}/welcome`);
-  const local = page.getByRole('button', { name: 'Continue without an account' });
-  const next = page.getByRole('button', { name: 'Continue', exact: true });
-  await local.or(next).first().waitFor();
-  if (await local.isVisible()) await local.click();
-  await next.waitFor();
-  await page.getByLabel('Default currency', { exact: true }).click();
+  await page.getByLabel('Your currency', { exact: true }).click();
   await page.locator('input:focus').fill('USD');
   await page.locator('input:focus').press('Enter');
-  await next.click();
-  await page.getByRole('button', { name: 'Get started' }).click();
+  await page.getByRole('button', { name: 'Start tracking' }).click();
   await page.waitForSelector('nav');
 }
 

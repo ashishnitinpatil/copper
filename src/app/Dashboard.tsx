@@ -89,7 +89,7 @@ interface GettingStartedStep {
 }
 
 // A friendly first-run checklist. Each step's tick is derived from real data —
-// so it stays honest: adding a transaction, setting a budget or turning on sync
+// so it stays honest: adding an entry or an account, a budget or turning on sync
 // checks the box for you. Auto-hides once every step is done or once dismissed.
 function GettingStarted({ steps, onDismiss }: { steps: GettingStartedStep[]; onDismiss: () => void }) {
   const doneCount = steps.filter((s) => s.done).length;
@@ -230,6 +230,13 @@ export function Dashboard() {
       cta: 'Add',
     },
     {
+      done: accounts.length > 1,
+      label: 'Add your other accounts',
+      desc: 'Banks, cards and loans, so you see what you owe and have left.',
+      to: '/accounts',
+      cta: 'Add',
+    },
+    {
       done: !!google,
       label: 'Keep your data safe',
       desc: 'Turn on Drive sync, or download a backup.',
@@ -249,7 +256,8 @@ export function Dashboard() {
   // arriving. The SyncSetupScreen covers the app during it anyway.
   const firstPull = useIsFirstPull();
   const showGettingStarted =
-    !firstPull && !gsDismissed && !gettingStartedSteps.every((s) => s.done);
+    // One account can be all someone has: that step alone doesn't bring the list back.
+    !firstPull && !gsDismissed && !gettingStartedSteps.every((s) => s.done || s.to === '/accounts');
 
   return (
     <PageShell title="Dashboard" subtitle="Overview of accounts, budgets and recent activity">

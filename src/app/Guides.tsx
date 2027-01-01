@@ -11,7 +11,7 @@ export function ForCouples() {
     <LegalPage title="A shared expense tracker for couples" updated={UPDATED}>
       <p>
         Copper started as a way for two people to keep one record of their household money: every coffee, grocery run
-        and bill, entered from whichever phone was handy, and seen by both. It’s free, there’s nothing to sign up for,
+        and bill, entered from whichever phone was handy, and seen by both. It’s free, with no ads,
         and the book lives in your own Google Drive, not on a company’s server.
       </p>
 

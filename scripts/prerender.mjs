@@ -19,7 +19,7 @@ const PAGES = [
     route: '/for-couples',
     file: 'dist/for-couples.html',
     description:
-      'A free money tracker for couples: you and your partner each sign in with your own Google account and keep one shared book, from either phone. No sign-up, no server.',
+      'A free money tracker for couples: you and your partner each sign in with your own Google account and keep one shared book, from either phone. Free, with no ads.',
   },
   {
     route: '/from-monefy',

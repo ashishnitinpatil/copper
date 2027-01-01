@@ -39,3 +39,28 @@ test('Welcome offers another account after signing in', async ({ page, context }
   await expect(page.getByText('wrong@example.com')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('expense-tracker.auth.identities'))).not.toContain('wrong@');
 });
+
+test('one screen to start, straight to the first entry; people with a book sign in instead', async ({ page }) => {
+  await page.goto('/welcome');
+  const start = page.getByRole('button', { name: 'Start tracking' });
+  await expect(start).toBeVisible();
+  const signIn = page.getByRole('button', { name: 'Sign in with Google' });
+  // Without a Google client id set up (some dev machines) there's nothing to sign in to.
+  if (await signIn.isVisible()) {
+    await signIn.click();
+    // What Copper would see is explained before Google opens.
+    await expect(page.getByText('What does signing in with Google do?')).toBeVisible();
+    await page.getByRole('button', { name: 'Back' }).click();
+  }
+  await page.getByLabel('Type').selectOption('credit_card');
+  await page.getByLabel('Name').fill('Visa');
+  await page.getByLabel(/^Owed now/).fill('250');
+  await start.click();
+  await expect(page).toHaveURL(/\/add$/);
+  await expect(page.getByText('Visa').first()).toBeVisible();
+
+  // What's owed on a card is money you don't have.
+  await page.goto('/dashboard');
+  await expect(page.getByText('Add your other accounts')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Visa/ }).first()).toContainText(/[-−–].*250/);
+});

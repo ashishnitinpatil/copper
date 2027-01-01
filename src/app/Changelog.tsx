@@ -25,6 +25,13 @@ const RELEASES: Release[] = [
         ],
       },
       {
+        title: 'Getting started',
+        items: [
+          'Setting up is now one short screen, and then you add your first expense. Already have a book, or joining your partner? Sign in with Google from there.',
+          'A new credit card added at the start keeps what you owe on it as money owed, not money you have.',
+        ],
+      },
+      {
         title: 'Home page',
         items: [
           'The home page now says plainly what Copper does, with new screenshots.',

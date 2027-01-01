@@ -27,21 +27,15 @@ export async function resetAndLoad(page: Page, path = '/dashboard') {
   await page.waitForSelector('nav', { timeout: 10000 });
 }
 
-// Walks the two-step Welcome screen with deterministic defaults: INR currency
-// (so amount assertions stay locale-independent across machines/CI) and the
+// Fills in the Welcome screen with deterministic defaults: INR currency (so
+// amount assertions stay locale-independent across machines/CI) and the
 // pre-filled "Cash" account.
 async function completeOnboarding(page: Page) {
-  // With Google configured, Welcome first asks to sign in or stay local.
-  const local = page.getByRole('button', { name: 'Continue without an account' });
-  const continueBtn = page.getByRole('button', { name: 'Continue', exact: true });
-  await local.or(continueBtn).first().waitFor({ timeout: 10000 });
-  if (await local.isVisible()) await local.click();
-  await continueBtn.waitFor({ timeout: 10000 });
-  // "Default currency" is a searchable Combobox (not a native <select>); pick INR
-  // by its code so amount assertions stay locale-independent across machines/CI.
-  await selectCombobox(page, 'Default currency', 'INR');
-  await continueBtn.click();
-  await page.getByRole('button', { name: 'Get started' }).click();
+  const start = page.getByRole('button', { name: 'Start tracking' });
+  await start.waitFor({ timeout: 10000 });
+  // A searchable Combobox (not a native <select>); pick INR by its code.
+  await selectCombobox(page, 'Your currency', 'INR');
+  await start.click();
   await page.waitForSelector('nav', { timeout: 10000 });
 }
 

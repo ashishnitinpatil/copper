@@ -40,7 +40,7 @@ test.describe('Accounts CRUD', () => {
     await page.getByRole('button', { name: '+ New account' }).click();
     await page.getByLabel('Name').fill('HDFC Regalia');
     await page.getByLabel('Type').selectOption('credit_card');
-    await page.getByRole('textbox', { name: 'Starting balance' }).fill('-5000');
+    await page.getByRole('textbox', { name: 'Owed' }).fill('5000');
     // Typed key by key, so a decimal survives each keystroke.
     await page.getByLabel('Credit limit').pressSequentially('20000.50');
     await page.getByRole('button', { name: 'Create' }).click();
@@ -57,7 +57,8 @@ test.describe('Accounts CRUD', () => {
 
     // Spent past the limit.
     await card.click();
-    await page.getByRole('textbox', { name: 'Starting balance' }).fill('-21000');
+    await expect(page.getByRole('textbox', { name: 'Owed' })).toHaveValue('5000');
+    await page.getByRole('textbox', { name: 'Owed' }).fill('21000');
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(card.getByText('Over limit by')).toBeVisible();
     await expect(card.getByText('₹999.50')).toBeVisible();

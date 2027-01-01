@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { DevJoinById } from '@/sync/DevJoinById';
 import { Card } from '@/components/ui/Card';
@@ -13,7 +13,6 @@ import { parseBackup, restoreBackup } from '@/features/export/restoreBackup';
 import { decryptBackup, isEncryptedBackup, type EncryptedBackup } from '@/features/export/crypto';
 import type { BackupFile } from '@/features/export/exportData';
 import { closeDB, openDB, requestLocalReset } from '@/db/client';
-import { THEMES, applyTheme, defaultAutoTheme, setAutoTheme, useAutoTheme, useTheme } from '@/lib/theme';
 import { useAuth } from '@/auth/AuthProvider';
 import { isPickerConfigured } from '@/sync/googlePicker';
 import { stashJoinTarget } from '@/sync/joinFresh';
@@ -33,29 +32,27 @@ const ACCOUNT_TYPES: { value: AccountType; label: string }[] = [
   { value: 'wallet', label: 'Wallet' },
 ];
 
+const LINK = 'text-slate-100 underline hover:text-brand-400';
+
 export function Welcome() {
   const db = useDB();
-  const navigate = useNavigate();
   const settings = useAppSettings();
   const auth = useAuth();
 
   // An invite link (/join/<bookId>) lands here with the book remembered.
   const [inviteBookId] = useState(() => peekInvite());
-  // choose: sign in or go local · cloud: signed in, looking for this account's
-  // book · start: currency + first account · restore: from a file · join: pick
-  // a partner's book.
+  // start: currency + first account, then tracking · choose: sign in, for a book
+  // that already exists · cloud: signed in, looking for this account's book ·
+  // restore: from a file · join: pick a partner's book.
   const [mode, setMode] = useState<'choose' | 'cloud' | 'start' | 'restore' | 'join'>(() =>
     inviteBookId
       ? 'join'
       : new URLSearchParams(window.location.search).has('restore')
         ? 'restore'
-        : !auth.googleConfigured
-          ? 'start'
-          : auth.google
-            ? 'cloud'
-            : 'choose',
+        : auth.googleConfigured && auth.google
+          ? 'cloud'
+          : 'start',
   );
-  const [step, setStep] = useState<1 | 2>(1);
   const [currency, setCurrency] = useState<string>(settings.defaultCurrency);
   const [name, setName] = useState('Cash');
   const [type, setType] = useState<AccountType>('cash');
@@ -111,7 +108,7 @@ export function Welcome() {
     }
   };
   // Signed in with the wrong account: sign out and go straight to Google's
-  // account chooser. Closing it leaves the first screen, to sign in or not.
+  // account chooser. Closing it leaves the sign-in screen.
   const useAnotherAccount = () => {
     auth.signOutGoogle();
     book.clear();
@@ -120,10 +117,12 @@ export function Welcome() {
     void signIn({ anotherAccount: true });
   };
 
-  // Signing in from the first screen moves on to looking for the book.
+  // Signed in, here or just restored from another tab: look for the book. Only
+  // as it arrives, so "Start a new book" can come back to the start screen.
+  const signedIn = !!auth.google;
   useEffect(() => {
-    if (mode === 'choose' && auth.google) setMode('cloud');
-  }, [mode, auth.google]);
+    if (signedIn) setMode((m) => (m === 'choose' || m === 'start' ? 'cloud' : m));
+  }, [signedIn]);
 
   // Adopt the partner's book on the next boot. applyPendingJoin (db/client) then
   // points sync at it and marks onboarding done — so this device lands on the
@@ -200,11 +199,6 @@ export function Welcome() {
     }
   };
 
-  const goStep2 = async () => {
-    await settings.setDefaultCurrency(currency);
-    setStep(2);
-  };
-
   const finish = async () => {
     if (!name.trim()) {
       setError('Give your account a name.');
@@ -213,16 +207,19 @@ export function Welcome() {
     setSubmitting(true);
     setError(null);
     try {
-      const opening = openingInput.trim() ? parseAmount(openingInput, currency) : 0;
+      await settings.setDefaultCurrency(currency);
+      const typed = (openingInput.trim() && parseAmount(openingInput, currency)) || 0;
+      // What's owed on a card is kept as money you're short of.
+      const opening = type === 'credit_card' ? -Math.abs(typed) : typed;
       await createAccount(db, {
         name: name.trim(),
         type,
         currency,
-        opening_balance_minor: opening ?? 0,
+        opening_balance_minor: opening,
         is_main: true,
       });
+      // WelcomeGate moves on from here.
       await settings.setOnboarded(true);
-      navigate('/dashboard', { replace: true });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create account');
     } finally {
@@ -238,7 +235,7 @@ export function Welcome() {
           <h1 className="mt-2 text-2xl font-semibold text-slate-50">Welcome</h1>
           <p className="mt-1 text-sm text-slate-400">
             {mode === 'choose'
-              ? 'Track what you spend — on its own, or shared with a partner.'
+              ? 'Sign in to open your book, or your partner’s.'
               : mode === 'cloud'
                 ? lookup === 'found'
                   ? 'Found your book.'
@@ -249,9 +246,7 @@ export function Welcome() {
               ? 'Bring your data over from a backup file.'
               : mode === 'join'
                 ? 'Load the shared book a partner already set up.'
-                : step === 1
-                  ? 'Pick the currency you use day to day.'
-                  : 'Add your first account to start tracking.'}
+                : 'Check these, and you’re ready to go.'}
           </p>
         </div>
 
@@ -263,8 +258,8 @@ export function Welcome() {
                   {signingIn ? 'Signing in…' : 'Sign in with Google'}
                 </Button>
                 <p className="text-xs text-slate-400">
-                  Use Copper on more than one device, or with a partner. Your book is kept in your own
-                  Google Drive — Copper only sees the files it creates or you pick.
+                  Your book is kept in your own Google Drive, so your other devices and your partner can
+                  open it too. Copper only sees the files it creates or you pick.
                 </p>
                 <GoogleAccessNote />
                 <TrustDeviceToggle />
@@ -274,24 +269,9 @@ export function Welcome() {
                   {auth.error}
                 </div>
               )}
-              <div className="space-y-2 border-t border-slate-800 pt-4">
-                <Button variant="secondary" className="w-full" onClick={() => setMode('start')}>
-                  Continue without an account
-                </Button>
-                <p className="text-xs text-slate-400">
-                  Everything stays on this device. You can connect Google later in Settings.
-                </p>
-              </div>
-              <div className="border-t border-slate-800 pt-3 text-center text-xs text-slate-500">
-                Have a backup file?{' '}
-                <button
-                  type="button"
-                  className="text-slate-300 underline hover:text-slate-100"
-                  onClick={() => setMode('restore')}
-                >
-                  Restore it
-                </button>
-              </div>
+              <Button variant="ghost" onClick={() => setMode('start')}>
+                Back
+              </Button>
             </div>
           </Card>
         )}
@@ -425,7 +405,7 @@ export function Welcome() {
                 <Button
                   variant="ghost"
                   onClick={() => {
-                    setMode(auth.googleConfigured ? 'choose' : 'start');
+                    setMode('start');
                     setRestorePending(null);
                     setEncrypted(null);
                     setPassword('');
@@ -522,7 +502,7 @@ export function Welcome() {
                 <Button
                   variant="ghost"
                   onClick={() => {
-                    setMode(auth.google ? 'cloud' : auth.googleConfigured ? 'choose' : 'start');
+                    setMode(auth.google ? 'cloud' : 'start');
                     setLookup('idle');
                     book.clear();
                   }}
@@ -540,88 +520,79 @@ export function Welcome() {
         )}
 
         {mode === 'start' && (
-        <Card>
-          {step === 1 && (
-            <div className="space-y-4">
-              <Combobox
-                label="Default currency"
-                value={currency}
-                onChange={setCurrency}
-                options={CURRENCY_OPTIONS}
-              />
-              <p className="text-xs text-slate-500">
-                We guessed this from your device. You can change it later in Settings, and each
-                account can still use a different currency.
-              </p>
-              <LookPicker />
-              <div className="flex items-center justify-between">
-                {auth.googleConfigured ? (
-                  <Button variant="ghost" onClick={() => setMode(auth.google ? 'cloud' : 'choose')}>
-                    Back
-                  </Button>
-                ) : (
-                  <button
-                    type="button"
-                    className="text-xs text-slate-400 underline hover:text-slate-200"
-                    onClick={() => setMode('restore')}
-                  >
-                    Restore from a backup
-                  </button>
-                )}
-                <Button onClick={goStep2}>Continue</Button>
-              </div>
-            </div>
-          )}
-
-          {step === 2 && (
-            <div className="space-y-4">
-              <Input
-                label="Account name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Cash, HDFC, Amex"
-                autoFocus
-              />
-              <Select
-                label="Type"
-                value={type}
-                onChange={(e) => setType(e.target.value as AccountType)}
+          <>
+            <Card>
+              <form
+                className="space-y-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void finish();
+                }}
               >
-                {ACCOUNT_TYPES.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </Select>
-              <Input
-                label={`Starting balance (${currency})`}
-                inputMode="decimal"
-                value={openingInput}
-                onChange={(e) => setOpeningInput(e.target.value)}
-                placeholder="0.00"
-              />
-
-              {error && (
-                <div className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-                  {error}
+                <Combobox label="Your currency" value={currency} onChange={setCurrency} options={CURRENCY_OPTIONS} />
+                <div className="space-y-3 border-t border-slate-800 pt-4">
+                  <p className="text-sm text-slate-300">
+                    Your first account: where you spend from most. Add your others later.
+                  </p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Input
+                      label="Name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="e.g. Cash, HDFC, Amex"
+                    />
+                    <Select label="Type" value={type} onChange={(e) => setType(e.target.value as AccountType)}>
+                      {ACCOUNT_TYPES.map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <Input
+                    label={`${type === 'credit_card' ? 'Owed' : 'Balance'} now, in ${currency} (optional)`}
+                    inputMode="decimal"
+                    value={openingInput}
+                    onChange={(e) => setOpeningInput(e.target.value)}
+                    placeholder="0.00"
+                  />
                 </div>
-              )}
-
-              <div className="flex items-center justify-between pt-2">
-                <Button variant="ghost" onClick={() => setStep(1)} disabled={submitting}>
-                  Back
+                {error && (
+                  <div className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
+                    {error}
+                  </div>
+                )}
+                <Button type="submit" size="lg" className="w-full" disabled={submitting || !name.trim()}>
+                  {submitting ? 'Starting…' : 'Start tracking'}
                 </Button>
-                <Button onClick={finish} disabled={submitting || !name.trim()}>
-                  {submitting ? 'Creating…' : 'Get started'}
-                </Button>
+              </form>
+            </Card>
+            {auth.googleConfigured && (
+              <div className="rounded-xl border border-slate-800 px-4 py-3 text-center text-sm text-slate-300">
+                {auth.google ? (
+                  <button type="button" className={LINK} onClick={() => setMode('cloud')}>
+                    Back
+                  </button>
+                ) : (
+                  <>
+                    Already use Copper, or joining your partner?{' '}
+                    <button type="button" className={LINK} onClick={() => setMode('choose')}>
+                      Sign in with Google
+                    </button>
+                  </>
+                )}
               </div>
-            </div>
-          )}
-        </Card>
+            )}
+            <p className="text-center text-xs text-slate-500">
+              Have a backup file?{' '}
+              <button type="button" className={LINK} onClick={() => setMode('restore')}>
+                Restore it
+              </button>
+            </p>
+          </>
         )}
 
         <p className="text-center text-xs text-slate-600">
-          {mode === 'start' && `Step ${step} of 2 · `}
           {auth.google
             ? 'Your book syncs through your Google Drive.'
             : 'Your data stays on this device unless you turn on syncing later.'}
@@ -630,55 +601,6 @@ export function Welcome() {
           {' · '}
           <Link to="/terms" className="underline hover:text-slate-400">Terms</Link>
         </p>
-      </div>
-    </div>
-  );
-}
-
-/**
- * An optional first touch of making Copper yours: tap a look to try it on.
- * Everything here is also in Settings › Appearance.
- */
-function LookPicker() {
-  const theme = useTheme();
-  const auto = useAutoTheme();
-  const chip = (active: boolean) =>
-    `flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-      active ? 'border-brand-400 text-slate-50' : 'border-slate-700 text-slate-400 hover:text-slate-200'
-    }`;
-  return (
-    <div className="space-y-1.5">
-      <div className="text-xs font-medium text-slate-400">Look (optional)</div>
-      <div role="radiogroup" aria-label="Look" className="flex flex-wrap gap-1.5">
-        {THEMES.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="radio"
-            aria-checked={!auto && theme === t.id}
-            onClick={() => {
-              setAutoTheme(null);
-              applyTheme(t.id);
-            }}
-            className={chip(!auto && theme === t.id)}
-          >
-            <span
-              aria-hidden
-              className="h-3.5 w-3.5 rounded-full ring-1 ring-inset ring-black/10"
-              style={{ background: `linear-gradient(135deg, ${t.swatch[0]} 50%, ${t.swatch[1]} 50%)` }}
-            />
-            {t.label}
-          </button>
-        ))}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={!!auto}
-          onClick={() => setAutoTheme(auto ?? defaultAutoTheme())}
-          className={chip(!!auto)}
-        >
-          Match my device
-        </button>
       </div>
     </div>
   );

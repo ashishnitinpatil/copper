@@ -26,12 +26,7 @@ async function stubGoogle(context: BrowserContext, refresh: 'ok' | 'signed-out')
 
 async function onboard(page: Page) {
   await page.goto(`${BASE}/welcome`);
-  const local = page.getByRole('button', { name: 'Continue without an account' });
-  const cont = page.getByRole('button', { name: 'Continue', exact: true });
-  await local.or(cont).first().waitFor();
-  if (await local.isVisible()) await local.click();
-  await cont.click();
-  await page.getByRole('button', { name: 'Get started' }).click();
+  await page.getByRole('button', { name: 'Start tracking' }).click();
   await page.waitForSelector('nav');
 }
 
@@ -66,4 +61,16 @@ test('signed out at the helper: the tab stays signed out and stops asking', asyn
   await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), SIGNED_IN_KEY)).toBeNull();
   await expect(page.getByRole('button', { name: 'Connect' }).first()).toBeVisible();
   expect(calls.refresh).toBe(1);
+});
+
+test('a sign-in restored after the start screen shows goes on to look for the book', async ({ context }) => {
+  await stubGoogle(context, 'ok');
+  const page = await context.newPage();
+  await page.goto(`${BASE}/privacy`);
+  await page.evaluate((k) => localStorage.setItem(k, '1'), SIGNED_IN_KEY);
+  await page.goto(`${BASE}/welcome`);
+  await expect(page.getByText(EMAIL)).toBeVisible();
+  // A new book is still a choice, and stays on the start screen.
+  await page.getByRole('button', { name: 'Start a new book' }).click();
+  await expect(page.getByRole('button', { name: 'Start tracking' })).toBeVisible();
 });

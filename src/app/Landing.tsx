@@ -139,7 +139,11 @@ const SHARE_STEPS: { title: string; desc: string }[] = [
 const FAQ: { q: string; a: string; link?: { to: string; label: string } }[] = [
   {
     q: 'Is Copper free?',
-    a: 'Yes. There are no ads, no paid tier and nothing to sign up for.',
+    a: 'Yes. There are no ads and no paid tier.',
+  },
+  {
+    q: 'Do I need an account?',
+    a: 'No. Open Copper and start tracking. Sign in with Google only if you want it on a second device, or shared with your partner.',
   },
   {
     q: 'Where is my data kept?',
@@ -226,14 +230,14 @@ export function Landing() {
             className="h-24 w-24 drop-shadow-[0_14px_30px_rgba(0,0,0,0.55)]"
           />
           <p className="mt-8 font-mono text-xs uppercase tracking-[0.32em] text-[#D58A4F]">
-            Free · No sign-up
+            Money tracker for your household
           </p>
           <h1 className="mt-4 font-display text-[2.5rem] font-semibold leading-[1.05] text-[#F6EDE3] [text-wrap:balance] min-[360px]:text-5xl sm:text-6xl">
             See what you spend, owe and have left.
           </h1>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-[#C9B19A]">
             Add an expense in a few taps, on your own or with a partner. See card bills
-            and loan payments before they’re due. No bank login, and we never see your data.
+            and loan payments before they’re due. We never see your data.
           </p>
           <div className="mt-9 flex flex-col items-center gap-3 sm:flex-row">
             <CopperButton to="/welcome" variant="solid">
@@ -244,7 +248,7 @@ export function Landing() {
             </CopperButton>
           </div>
           <p className="mt-6 font-mono text-xs tracking-wide text-[#9A8674]">
-            On your phone and computer · Works offline
+            Free. No ads. No bank login.
           </p>
         </div>
       </section>
@@ -484,7 +488,7 @@ export function Landing() {
       {/* ── Closing CTA ── bookends the hero ── */}
       <section className="bg-[radial-gradient(120%_130%_at_80%_20%,#2c1d13_0%,#1c1410_60%,#140d09_100%)] px-6 py-20 text-center sm:py-24">
         <p className="mx-auto max-w-md text-lg text-[#C9B19A] [text-wrap:balance]">
-          Takes a minute to set up, and there’s nothing to sign up for.
+          Takes a minute to set up.
         </p>
         <div className="mt-8 flex justify-center">
           <CopperButton to="/welcome" variant="solid">
